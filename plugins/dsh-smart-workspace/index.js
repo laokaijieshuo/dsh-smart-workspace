@@ -1,0 +1,166 @@
+// 智能工作区 · Host 半边。
+// 把根目录注册成 DSH 原生工作区，并让在其中新建的普通对话在首轮后自动拥有
+// 「模型生成的标题 / 同名子目录 / 切换后的工作目录」，每 N 轮提炼特征词条供本地向量检索。
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import z from '@deepseek-ai/schemastery'
+import { createConfigSchema, PLUGIN_NAME, readConfig } from './lib/config.js'
+import { SmartWorkspaceService } from './lib/orchestrator.js'
+import { SmartWorkspaceStore } from './lib/store.js'
+import { defineSmartWorkspaceTools } from './lib/tools.js'
+import { ensureSmartWorkspace } from './lib/workspace.js'
+
+export const name = PLUGIN_NAME
+
+export const inject = [
+  'llm',
+  'sessions',
+  'workspaceRegistry',
+  'sessionTitle',
+  'workingDirectory',
+  'agents',
+  'tools',
+  'systemPrompt',
+  'webServer',
+]
+
+// 所有字段 volatile：DSH 插件页的 Configure 表单和插件内配置卡片都能即时生效。
+export const Config = createConfigSchema(z)
+
+const BASE = '/smart-workspace'
+const TOOL_GUIDANCE = [
+  '【智能工作区】当前工作区根目录下按对话标题建了许多子目录，每个子目录代表一个历史议题，后端保存了它们的标题、摘要和每轮提炼的特征词条，并用本地哈希向量模型（hash-ngram-v1，完全离线）建立了索引。',
+  '- 当用户提到以前的项目/对话，或当前任务可能需要参考别的目录时，先调用 smart_workspace_search(query) 让本地向量索引筛选相关目录（只查索引，不读文件，不额外消耗文件 token）。',
+  '- 只有确认需要某个目录的内容时，才对最相关的一两个结果调用 smart_workspace_read（可传 directory 或 sessionId）；它只读取该目录第一层的文本文件，不递归子目录，并有字符预算。不要反复遍历或批量读取所有目录。',
+  '- 普通编码/提问任务不要调用这两个工具。',
+].join('\n')
+
+function createLogger() {
+  return {
+    info: (...args) => console.info(...args),
+    warn: (...args) => console.warn(...args),
+    error: (...args) => console.error(...args),
+  }
+}
+
+function json(res, status, body) {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  res.end(JSON.stringify(body))
+}
+
+function stateFile() {
+  const home = process.env.DSH_HOME || join(homedir(), '.dsh')
+  return join(home, 'smart-workspace', 'state.json')
+}
+
+export async function apply(ctx, config) {
+  const logger = createLogger()
+  const store = new SmartWorkspaceStore(stateFile(), { logger })
+  await store.load()
+
+  let runtime = { root: '', title: '', workspaceId: '', config: readConfig(config) }
+  let refreshChain = Promise.resolve()
+
+  async function buildRuntime() {
+    const cfg = readConfig(config)
+    const next = { root: cfg.workspaceRoot, title: cfg.workspaceTitle, workspaceId: '', config: cfg }
+    if (cfg.workspaceRootInvalid) logger.warn?.('[smart-workspace] workspaceRoot 不是绝对路径，已回退默认值。')
+    try {
+      const ensured = await ensureSmartWorkspace(ctx, {
+        root: cfg.workspaceRoot,
+        title: cfg.workspaceTitle,
+        defaultWorkspace: cfg.defaultWorkspace,
+      }, logger)
+      next.root = ensured.path
+      next.title = ensured.title
+      next.workspaceId = ensured.id
+      store.updateWorkspaceMeta({
+        rootDirectory: next.root,
+        workspaceId: next.workspaceId,
+        workspaceTitle: next.title,
+      })
+    } catch (error) {
+      // 工作区注册失败时插件仍可加载（配置卡片会显示错误），但不会处理会话。
+      logger.warn?.(`[smart-workspace] 注册工作区失败：${String(error?.message ?? error)}`)
+    }
+    return next
+  }
+
+  function refreshRuntime() {
+    const run = async () => {
+      const next = await buildRuntime()
+      runtime = next
+      return next
+    }
+    refreshChain = refreshChain.then(run, run)
+    return refreshChain
+  }
+
+  runtime = await buildRuntime()
+  const getRuntime = () => runtime
+
+  const service = new SmartWorkspaceService({ ctx, store, getRuntime, logger })
+
+  // 1) 工具：按需检索/读取其他工作区目录。
+  ctx.effect(() => {
+    const tools = defineSmartWorkspaceTools({ store, getRuntime })
+    const disposers = tools.map((tool) => ctx.tools.register(tool))
+    return () => { for (const dispose of disposers) { try { dispose?.() } catch { /* ignore */ } } }
+  }, `${PLUGIN_NAME}: tools`)
+
+  // 2) 系统提示：只在模型需要跨目录参考时提示它先向量筛选、再按需读取。
+  ctx.effect(() => {
+    if (typeof ctx.systemPrompt?.section !== 'function') return undefined
+    return ctx.systemPrompt.section({
+      name: 'smart-workspace',
+      order: 80,
+      text: () => TOOL_GUIDANCE,
+    })
+  }, `${PLUGIN_NAME}: guidance`)
+
+  // 3) 状态接口：供自身配置卡片（以及客户端默认工作区逻辑）读取。
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'prefix',
+    path: BASE,
+    async handler(req, res) {
+      try {
+        const connection = ctx.get('connection')
+        const rejection = connection?.requestRejection?.({ headers: req.headers })
+        if (typeof rejection === 'number') return json(res, rejection, { ok: false, error: '未授权' })
+        const url = new URL(req.url || '/', 'http://localhost')
+        const path = decodeURIComponent(url.pathname.slice(BASE.length)) || '/'
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          res.setHeader('allow', 'GET, HEAD')
+          return json(res, 405, { ok: false, error: 'method not allowed' })
+        }
+        if (path === '/api/status' || path === '/api/health') {
+          return json(res, 200, {
+            ...service.getStatus(),
+            serverTime: new Date().toISOString(),
+            stateFile: store.filePath,
+          })
+        }
+        return json(res, 404, { ok: false, error: 'not found' })
+      } catch (error) {
+        return json(res, 500, { ok: false, error: String(error?.message ?? error) })
+      }
+    },
+  }), `${PLUGIN_NAME}: routes`)
+
+  // 4) 配置热更新：volatile 字段保存后重建运行时（必要时注册新根目录/调整默认排序）。
+  ctx.effect(() => ctx.on('loader/volatile-update', () => {
+    refreshRuntime().catch((error) => logger.warn?.(`[smart-workspace] 刷新配置失败：${String(error?.message ?? error)}`))
+  }), `${PLUGIN_NAME}: config refresh`)
+
+  // 5) 会话监听：新对话标题→目录→cwd；每 N 轮标签。卸载时等当前任务收尾并落盘。
+  ctx.effect(() => {
+    service.start()
+    return async () => {
+      await service.stop()
+      await store.close()
+    }
+  }, `${PLUGIN_NAME}: session watcher`)
+}

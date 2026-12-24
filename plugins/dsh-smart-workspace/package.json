@@ -1,0 +1,13 @@
+{
+  "name": "dsh-smart-workspace",
+  "version": "0.1.0",
+  "description": "智能工作区：DSH 原生工作区，自动生成对话标题/同名子目录并切换工作目录，每 N 轮提炼标签供本地向量按需检索",
+  "type": "module",
+  "main": "./index.js",
+  "exports": { ".": "./index.js", "./cordis.patch.yml": "./cordis.patch.yml", "./icon.svg": "./icon.svg", "./package.json": "./package.json" },
+  "icon": "./icon.svg",
+  "files": ["index.js", "lib", "cordis.patch.yml", "icon.svg", "README.md", "locale"],
+  "dependencies": { "@deepseek-ai/schemastery": "^3.19.0" },
+  "engines": { "dsh": ">=0.2.1-rc.3 <0.4.0-0" },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

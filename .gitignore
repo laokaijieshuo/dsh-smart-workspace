@@ -1,0 +1,11 @@
+# 本地调研资料（含第三方宿主包副本，不入库）
+.research/
+# 依赖与构建/打包产物
+node_modules/
+*.tgz
+*.log
+# 本地状态与临时文件
+.dsh/
+smart-workspace/
+.DS_Store
+Thumbs.db
