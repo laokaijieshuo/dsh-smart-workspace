@@ -1,8 +1,77 @@
-# 验收状态 · v0.2.2
+# 验收状态 · v0.2.5
 
 最后更新：2026-12-25（Asia/Shanghai）
 
-**结论：0.2.2 已完成 Apple Liquid Glass 界面重设计、隔离真实宿主预览回归、40 / 40 单元测试与 0.2.2 安装包构建；Host 逻辑与 0.2.1 保持一致。**
+**结论：0.2.5 已修复「索引标题目录与实际产物不一致」和「空白草稿另铸会话 ID」两个真实问题，46 / 46 单元测试通过，并在隔离的真实 DSH 宿主完成真实模型回归、原生配置卡片回归、重启持久化验证与测试数据清理。**
+
+## v0.2.5 修复验收
+
+### 根因与方案
+
+- 用户报告：`smart_workspace_search` 命中 `D:\智能工作区\股市速览精简PPT生成`，摘要与生成 PPT 的对话匹配，但该目录为空，实际 pptx 在另一个目录。
+- 定位：0.2.2 及以前，会话 `header.cwd` 创建时为工作区根目录；首轮文件类工具（本次为 Univer/PPT 工具）按不可变的 `header.cwd` 写文件到根目录，而插件在首轮结束后才创建标题目录并切 `workingDirectory`，于是索引记录的是空壳标题目录。
+- 0.2.3 修复：会话创建前先准备受管物理 home `<root>/.smart-workspace/homes/<sessionId>`，从第一条消息起 `header.cwd` 即为 home；首轮结束后在根目录创建 `<root>/<标题>` 目录链接（Windows junction / 其他平台目录 symlink）指向 home，再用原生 `sessionTitle.rename` 与 `workingDirectory.set` 切到标题链接。首轮与后续产物、索引路径、界面环境、首层读取因此指向同一物理目录。
+- 0.2.4 修复：受管 home 会话在重启/热重载后会被 DSH 工作区成员校验（要求 `header.cwd === root`）丢出成员列表；新增运行时成员判定包装（仅内存，不改 DSH 源码），并在 attach/启动时把受管会话写回工作区记录。
+- 0.2.5 修复：新建对话页的受管空白草稿在发送首条消息时被另铸 ID，留下孤儿 home；仅对「仍在内存、`header.cwd` 是该会话受管 home、`openTurnStartSeq === null && lastTurn === 0`」的草稿沿用原 ID，其余情况按原生逻辑处理并清理自己创建的 home。
+
+### 自动化
+
+| 项目 | 结果 |
+| --- | --- |
+| `npm test`（`node --test test/*.test.js`） | **46 pass / 0 fail**，6 个测试文件 |
+| `npm run check` | 通过 |
+| `npm pack --pack-destination ..` | 生成 `dsh-smart-workspace-0.2.5.tgz`（23 个文件；最终大小与 SHA-256 以仓库 `dist/SHA256SUMS` 为准） |
+| 新增回归 | 受管 home 草稿复用原 ID；活跃草稿（`lastTurn=1`）与其他 cwd 草稿不复用；受管 home、标题链接、读取边界、重启成员挂回 |
+
+### 真实宿主与模型回归
+
+环境：隔离 `smarttest` profile（`--from-default-profile web`，共享真实 DSH_HOME 模型配置），安装 0.2.5 tgz，Web 监听 `127.0.0.1:17919`，模型 `deepseek-account/deepseek-flash`（DSH 内核 0.3.0-rc.3 桌面预览版）。
+
+| 验收点 | 结果 |
+| --- | --- |
+| 首页默认选中「智能工作区」；默认开关即时生效 | 通过 |
+| 新建首页空白草稿发送后沿用原会话 ID（`930cab93-…`），只产生一个 home | 通过 |
+| 真实模型首轮生成标题「松果时间管理首轮产物验证」、摘要、`titleSource=llm`、`status=active` | 通过；`lastError` 为空 |
+| 首轮文件工具产物：home 中 `README.md` 与根目录标题链接 `松果时间管理首轮产物验证\README.md` 内容一致 | 通过；不再出现标题目录空壳 |
+| 第 3 轮提炼 2 个词条（松果时间管理、产品简介），`lastTagTurn=3` | 通过 |
+| `/api/search?q=松果 番茄钟 专注 时间管理&topK=5` 命中该会话，score 0.501，带 2 个 tags | 通过 |
+| `/api/read?sessionId=abc6…` 返回首层 `README.md` 与正文 | 通过 |
+| 在顶层与 `nested/secret` 放置哨兵标记 | 仅顶层标记可见（`TOP_MARKER` true、`NESTED_LEAK` false、`truncated` false） |
+| 重启宿主后默认工作区、原生工作区成员、历史会话、标题、摘要、标签与索引仍可读 | 通过 |
+| 原生配置卡片 7 / 7 项断言（Apple 样式令牌、默认徽标、统计、表单、最近会话、检索、读取预览） | 通过；界面截图更新至 `docs/screenshots/config.png`、`search.png`、`preview.png` |
+| 浏览器控制台 | 仅一条 favicon/资源 404，无功能错误 |
+
+> 测试过程中出现在未跟踪状态的空白测试草稿来自 DSH 打开首页即落草稿的行为；已确认 0.2.5 复用原 ID，不再为每次打开首页产生孤儿 home。
+
+### 数据清理
+
+- 已停止测试宿主（`127.0.0.1:17919` 不再监听）。
+- 测试期间创建的标题目录链接、`.smart-workspace` 下 7 个测试 home、7 个测试会话目录及其 `session_projcache` 缓存已移出活动数据，备份在本机 `.research/test-cleanup-backup/025/`（不随仓库分发）。
+- `~/.dsh/smart-workspace/state.json` 仅保留 3 个真实 `session-*` 会话（近期股市行情与投资方向、股市速览精简PPT生成、股市PPT核查与智能工作区索引问题）；`workspace.json` 恢复为原有真实会话成员，未删除用户数据。
+- 未自动迁移或删除 0.2.2 时期历史测试/用户生成的根目录普通目录（如「股市速览精简PPT生成」等真实数据）；这些目录由用户决定保留或归档。
+
+### 已知边界（0.2.5）
+
+1. **底层 cwd 是隐藏 home**：DSH 的 `header.cwd` 创建后不可变；直接读取 `header.cwd` 的工具看到的是 `<root>/.smart-workspace/homes/<sessionId>`，根目录标题链接与 `workingDirectory` 指向同一物理目录。个别直接展示 `header.cwd` 的第三方界面可能显示 home 路径。
+2. **依赖目录链接**：Windows 用无需管理员权限的 junction，其他平台用目录 symlink；不支持链接的文件同步/压缩工具可能把它当链接。删除链接不删 home；链接误删时下一轮会尝试补建。
+3. **工作区成员与默认工作区使用运行时包装**：不修改 DSH 源码，但依赖当前 `workspaceRegistry`、`uiWorkspace.startSession` 与 `plugins.row.config` 内部接口；DSH 升级后需复验。
+4. **只在本机 Windows 真实宿主验证**；POSIX 路径有单元测试覆盖但未在 macOS/Linux 实机端到端。
+5. **向量仍是 `hash-ngram-v1` 词法级哈希向量**，不是神经网络语义嵌入；接口已隔离，后续可替换本地小模型并重建索引。
+6. **首轮 agent 释放降级路径**只在单测覆盖；真实运行切换成功，失败会保留 `pending`/`lastError` 下一轮重试。
+7. **单机本地状态**：`state.json` 不做多宿主并发写协调；`smart_workspace_read` 只读根目录直接子目录/受管标题链接的第一层文本，不递归、不监听。
+
+### 发布与安装记录（0.2.5）
+
+- Git 提交 / 标签 / 推送：见本文件末尾「v0.2.5 发布记录」。
+- 0.2.3、0.2.4 为 0.2.5 之前的中间打包版本，仅在隔离 `smarttest` 中迭代验证，未单独打 tag 或发布资产；0.2.5 是包含三版全部修复的正式发布。
+
+---
+
+# 验收状态 · v0.2.2（历史记录）
+
+最后更新：2026-12-25（Asia/Shanghai）
+
+**结论（历史）：0.2.2 已完成 Apple Liquid Glass 界面重设计、隔离真实宿主预览回归、40 / 40 单元测试与 0.2.2 安装包构建；Host 逻辑与 0.2.1 保持一致。**
 
 ## v0.2.2 界面重设计验收
 

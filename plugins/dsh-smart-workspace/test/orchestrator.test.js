@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm, stat } from 'node:fs/promises'
+import { lstat, mkdtemp, mkdir, writeFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SmartWorkspaceService } from '../lib/orchestrator.js'
+import { ensureSessionHome, isManagedHome } from '../lib/session-home.js'
 import { SmartWorkspaceStore } from '../lib/store.js'
 import { searchAreas, readArea } from '../lib/tools.js'
 
@@ -75,7 +76,9 @@ async function makeHarness(t, {
     workingDirectory: {
       async set(agent, directory) {
         calls.cwd.push({ id: agent.id, directory })
-        agent.session.header.cwd = directory
+        // 真实 DSH 中 header.cwd 在会话创建后固定；旧测试夹具仍模拟旧行为，
+        // 但新式 home 会话必须保持 header.cwd=home，才能验证链接前后读写同一物理目录。
+        if (!isManagedHome(root, agent.session.header.cwd)) agent.session.header.cwd = directory
       },
     },
   }
@@ -450,4 +453,64 @@ test('模型无法确定时用首条消息兜底；stop 后不再处理新事件
   assert.equal(store.getSession('s-noroute').tags.length, 0)
   assert.equal(calls.llm.length, 0)
   await h.store.flush()
+})
+
+test('新式 home 会话：首轮前写入的产物与标题目录指向同一物理目录，索引/工具都返回标题目录', async (t) => {
+  const h = await makeHarness(t, { responses: [TITLE_REPLY] })
+  const { root, store, calls } = h
+  const id = 's-home'
+  const home = await ensureSessionHome(root, id)
+  const session = h.createSession(id, { cwd: home })
+  // 模拟 Univer 或文件工具在首轮标题生成之前就按 header.cwd 写入真实产物。
+  await writeFile(join(home, 'first-turn.md'), '# 第一轮产物\n在标题尚未生成时写下。', 'utf8')
+  await mkdir(join(home, 'nested'))
+  await writeFile(join(home, 'nested', 'secret.md'), 'SECRET', 'utf8')
+
+  await h.finishTurn(session, h.pushTurn(session, 1, {
+    user: '做一个家庭账本，记录收支。', assistant: '第一轮已完成，文件已生成。',
+  }))
+  const titleDir = join(root, '栗子账本第一版方案')
+  const entry = store.getSession(id)
+  assert.equal(entry.status, 'active')
+  assert.equal(entry.directory, titleDir)
+  assert.equal(session.header.cwd, home, '真实 DSH 中 header.cwd 固定为 home，不随 workingDirectory 切换')
+  assert.equal(calls.cwd.length, 1)
+  assert.equal(calls.cwd[0].directory, titleDir)
+  assert.equal((await lstat(titleDir)).isSymbolicLink(), true, '标题目录应为指向 home 的 junction/符号链接')
+  assert.equal((await stat(join(titleDir, 'first-turn.md'))).isFile(), true, '标题目录必须能看到首轮产物')
+  assert.equal((await stat(home)).isDirectory(), true)
+
+  // 用户/模型后续通过标题目录写入，落到同一个 home；从 home 能看到。
+  await writeFile(join(titleDir, 'second-turn.md'), '通过标题目录写入。', 'utf8')
+  assert.equal((await stat(join(home, 'second-turn.md'))).isFile(), true)
+
+  const area = await readArea(store, root, { sessionId: id, maxChars: 4000 })
+  assert.equal(area.directory, titleDir, '工具展示索引里的标题目录路径')
+  assert.deepEqual(area.files, ['first-turn.md', 'second-turn.md'])
+  assert.ok(area.content.includes('第一轮产物'))
+  assert.ok(!area.content.includes('SECRET'), '只读一层，不递归 nested')
+
+  const byDir = await readArea(store, root, { directory: titleDir, maxChars: 4000 })
+  assert.equal(byDir.directory, titleDir)
+  assert.deepEqual(byDir.files, ['first-turn.md', 'second-turn.md'])
+  const byName = await readArea(store, root, { directory: '栗子账本第一版方案', maxChars: 4000 })
+  assert.equal(byName.directory, titleDir)
+  assert.ok(byName.content.includes('通过标题目录写入'))
+
+  // 隐藏 home 目录不能成为读取目标；不能借链接读取任意其他目录。
+  await assert.rejects(readArea(store, root, { directory: join(root, '.smart-workspace') }), /隐藏工作目录/)
+  await assert.rejects(readArea(store, root, { directory: join(root, '.smart-workspace', 'homes', id) }), /直接子目录/)
+  await assert.rejects(readArea(store, root, { directory: join(root, '..') }), /直接子目录/)
+  const results = searchAreas(store, '栗子账本 家庭收支', { topK: 1, currentSessionId: id })
+  assert.equal(results[0].sessionId, id)
+  assert.equal(results[0].directory, titleDir)
+
+  // 三轮标签与读取继续在 home/标题链接上工作，不重复建目录或改名。
+  const end2 = h.pushTurn(session, 2, { user: '继续', assistant: '继续。' })
+  await h.finishTurn(session, end2)
+  const end3 = h.pushTurn(session, 3, { user: '加统计', assistant: '已加统计页。' })
+  await h.finishTurn(session, end3)
+  assert.equal(calls.renames.length, 1)
+  assert.equal(calls.cwd.length, 1)
+  assert.equal(store.getSession(id).directory, titleDir)
 })

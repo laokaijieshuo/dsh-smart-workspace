@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { createConfigSchema, PLUGIN_NAME, readConfig } from './lib/config.js'
 import { SmartWorkspaceService } from './lib/orchestrator.js'
+import { installSessionHomePolicy } from './lib/session-home.js'
 import { SmartWorkspaceStore } from './lib/store.js'
 import { defineSmartWorkspaceTools, readArea, searchAreas } from './lib/tools.js'
 import { ensureSmartWorkspace } from './lib/workspace.js'
@@ -15,6 +16,7 @@ export const name = PLUGIN_NAME
 export const inject = [
   'llm',
   'sessions',
+  'sessionController',
   'workspaceRegistry',
   'sessionTitle',
   'workingDirectory',
@@ -103,6 +105,14 @@ export async function apply(ctx, config) {
   const getRuntime = () => runtime
 
   const service = new SmartWorkspaceService({ ctx, store, getRuntime, logger })
+
+  // 0) 新会话创建前置：把物理 home 固定为会话 header.cwd（第一轮起产物即写入同一位置）。
+  ctx.effect(() => installSessionHomePolicy({
+    ctx,
+    getRuntime,
+    getSessionIds: () => Object.keys(store.state.sessions || {}),
+    logger,
+  }), `${PLUGIN_NAME}: session homes`)
 
   // 1) 工具：按需检索/读取其他工作区目录。
   ctx.effect(() => {

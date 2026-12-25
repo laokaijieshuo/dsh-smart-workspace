@@ -3,15 +3,15 @@
 //   2) 首轮完成后，用当前对话模型生成标题与摘要 → 建子目录 → 把会话改名为该标题 → 把工作目录切到子目录；
 //   3) 每 N 轮用最近对话提炼 1–2 个特征词条，写入后端状态并即时重建本地向量索引。
 // 所有模型调用都不阻塞会话事件；同一会话内按轮次串行，失败下轮可重试。
-import { mkdir, readdir } from 'node:fs/promises'
+import { lstat, mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { generateText, resolveRoute } from './llm.js'
 import { chooseUniqueName, cleanTitle, FALLBACK_DIR_NAME, sanitizeDirName } from './naming.js'
 import { parseTags, parseTitle, TAGS_SYSTEM, TITLE_SYSTEM, buildTagsPrompt, buildTitlePrompt } from './prompts.js'
+import { homeExists, isManagedCwd, linkTitleDirectory } from './session-home.js'
 import {
   dialogueToText, extractDialogue, humanMessages, recentMessages, recentTurns,
 } from './transcript.js'
-import { samePath } from './workspace.js'
 
 function errorText(error) {
   return String(error?.message ?? error ?? '未知错误').slice(0, 400)
@@ -89,10 +89,10 @@ export class SmartWorkspaceService {
     return false
   }
 
-  /** 是否属于当前智能工作区根目录。 */
+  /** 是否属于当前智能工作区：旧式根 cwd 会话，或新式拥有物理 home 的会话。 */
   isInRoot(session) {
     const root = this.getRuntime().root
-    return samePath(session?.header?.cwd, root)
+    return isManagedCwd(root, session?.header?.cwd)
   }
 
   handleEvent(session, event) {
@@ -200,7 +200,13 @@ export class SmartWorkspaceService {
         const base = sanitizeDirName(title, { fallback: FALLBACK_DIR_NAME })
         const dirName = chooseUniqueName(base, await this.takenNames(root))
         const directory = join(root, dirName)
-        await mkdir(directory, { recursive: false })
+        // 新式会话：header.cwd 是专属 home，根目录只建一个指向 home 的标题目录链接。
+        // 旧式会话（插件 0.2.2 及以前创建、cwd 固定在根）：保留普通目录以兼容历史行为。
+        if (await homeExists(root, id)) {
+          await linkTitleDirectory(root, id, directory)
+        } else {
+          await mkdir(directory, { recursive: false })
+        }
         this.store.updateSessionTitle(id, {
           title, summary, dirName, directory, titleSource,
         })
@@ -232,6 +238,15 @@ export class SmartWorkspaceService {
   async activate(session, entry) {
     const agent = this.ctx.agents?.get?.(session.id)
     if (!agent) throw new Error('会话已结束，无法切换工作目录')
+    const runtime = this.getRuntime()
+    // 补重试场景：home 仍在而标题链接被误删时，先恢复链接再切换。
+    if (await homeExists(runtime.root, session.id)) {
+      try {
+        await lstat(entry.directory)
+      } catch {
+        await linkTitleDirectory(runtime.root, session.id, entry.directory)
+      }
+    }
     await this.ctx.workingDirectory.set(agent, entry.directory)
     this.store.setSessionActive(entry.id)
   }

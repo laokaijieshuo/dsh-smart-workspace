@@ -4,6 +4,7 @@
 // 两个工具都只允许访问智能工作区根目录下的直接子目录，避免任意路径读取。
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
+import { HIDDEN_DIR, isManagedHome } from './session-home.js'
 import { cosineSimilarity, embedText } from './vector.js'
 import { samePath } from './workspace.js'
 
@@ -60,7 +61,11 @@ export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = 
   return scored.slice(0, clampInt(topK, 1, 8, 4))
 }
 
-/** 将目录限制为智能工作区根目录的直接子目录，并解析真实路径（阻止 .. 与符号链接越界）。 */
+/**
+ * 将目录限制为智能工作区根目录的直接子目录，并解析真实路径（阻止 .. 与符号链接越界）。
+ * 新式会话的标题目录是指向该会话 home 的链接：词法上仍是根的直接子目录，
+ * 真实路径落在 root/.smart-workspace/homes 下属于受管目标，予以放行。
+ */
 export async function resolveAreaDirectory(root, input, sessionDirectory) {
   if (!root) throw new Error('智能工作区尚未初始化')
   let realRoot
@@ -74,14 +79,16 @@ export async function resolveAreaDirectory(root, input, sessionDirectory) {
   // 不泄露根目录之外任意路径是否存在。
   if (samePath(candidate, realRoot)) throw new Error('不能读取根目录本身，请选择一个子目录')
   if (!samePath(dirname(candidate), realRoot)) throw new Error('只允许读取智能工作区根目录下的直接子目录')
+  if (basename(candidate).toLowerCase() === HIDDEN_DIR) throw new Error('隐藏工作目录不能作为检索目标')
   let realTarget
   try { realTarget = await realpath(candidate) } catch { throw new Error(`目标目录不存在：${candidate}`) }
   if (samePath(realTarget, realRoot)) throw new Error('不能读取根目录本身，请选择一个子目录')
-  const parent = dirname(realTarget)
-  if (!samePath(parent, realRoot)) throw new Error('只允许读取智能工作区根目录下的直接子目录')
+  if (!isManagedHome(realRoot, realTarget) && !samePath(dirname(realTarget), realRoot)) {
+    throw new Error('只允许读取智能工作区根目录下的直接子目录')
+  }
   const info = await stat(realTarget)
   if (!info.isDirectory()) throw new Error('目标不是目录')
-  return { realRoot, realTarget }
+  return { realRoot, realTarget, displayTarget: candidate }
 }
 
 /** 读取目标目录的浅层文本（仅一层文件，不进入子目录）。 */
@@ -92,7 +99,7 @@ export async function readArea(store, root, { directory, sessionId, maxChars = 4
     if (!session) throw new Error('找不到该会话对应的目录')
     if (session.status !== 'active' || !session.directory) throw new Error('该会话尚未生成目录')
   }
-  const { realTarget } = await resolveAreaDirectory(root, directory, session?.directory)
+  const { realTarget, displayTarget } = await resolveAreaDirectory(root, directory, session?.directory)
   let entries
   try { entries = await readdir(realTarget, { withFileTypes: true }) } catch { throw new Error('目标目录不可读') }
   entries.sort((a, b) => a.name.localeCompare(b.name))
@@ -123,8 +130,9 @@ export async function readArea(store, root, { directory, sessionId, maxChars = 4
     if (truncated) break
   }
   return {
-    directory: realTarget,
-    directoryName: basename(realTarget),
+    // 展示标题目录（用户可辨认、索引里保存的路径）；读取物理上跟随链接到会话 home。
+    directory: displayTarget,
+    directoryName: basename(displayTarget),
     files,
     content: parts.join('').trim(),
     truncated,
