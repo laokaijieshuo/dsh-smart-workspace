@@ -62,8 +62,18 @@
 
 ### 发布与安装记录（0.2.5）
 
-- Git 提交 / 标签 / 推送：见本文件末尾「v0.2.5 发布记录」。
+- Git 提交 / 标签 / 推送：见下方「v0.2.5 发布记录」。
 - 0.2.3、0.2.4 为 0.2.5 之前的中间打包版本，仅在隔离 `smarttest` 中迭代验证，未单独打 tag 或发布资产；0.2.5 是包含三版全部修复的正式发布。
+
+## v0.2.5 发布记录
+
+- Git 仓库：<https://github.com/laokaijieshuo/dsh-smart-workspace>，分支 `main`。发布提交 `87f90e0f9d05a5e154c479ec53f9df27cc44882d`（`fix: align session artifacts with title directory (v0.2.5)`，16 files changed, 980 insertions(+), 100 deletions(-)）已推送；附注标签 `v0.2.5` 已推送。
+- GitHub Release：<https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.5>（release id `497336709`，非草稿、非预发布，2026-12-25 21:10 Asia/Shanghai 创建）。
+- Release 独立资产已上传（均 `state=uploaded`）：
+  - [dsh-smart-workspace-0.2.5.tgz](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.5/dsh-smart-workspace-0.2.5.tgz)（资产 id `940693424`，61,944 字节、23 个文件）。
+  - [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.5/SHA256SUMS)（资产 id `940693952`，96 字节）。
+- 上传后从 Release 实际下载安装包并核对，SHA-256 与仓库包一致：`bbec4d1fdbd6ffeabd073a0c83e3e1c0ff6c835363d182b3b3c42044e469916d`。安装包、校验和与截图同时随仓库提交在 `dist/`、`docs/screenshots/`。
+- 桌面 profile 安装记录：2026-12-25 21:06（Asia/Shanghai）通过 `plugin_manager.install_bundle` 安装 `D:/智能工作区/dist/dsh-smart-workspace-0.2.5.tgz`，返回 `application: applied`、`version: 0.2.5`、`changed: true`；已核对 `~/.dsh/profiles/desktop/node_modules/dsh-smart-workspace/package.json` 为 `0.2.5`。升级后需重启 DSH 或刷新页面；已有会话与旧目录不会自动迁移。
 
 ---
 

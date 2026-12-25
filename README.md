@@ -4,7 +4,7 @@
 
 当前版本 **0.2.5**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 修复「索引指向标题目录、实际产物却在别处」的问题：新会话从创建起就落在专属 home，首轮生成的标题目录是指向同一物理目录的目录链接，因此首轮产物、后续轮次与索引路径始终一致。本仓库是个人实验项目，与 DeepSeek 官方无关。
 
-发布页：[GitHub Releases · v0.2.5](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.5)
+发布页：[GitHub Releases · v0.2.5](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.5)（2026-12-25 已发布；Release 附独立安装包与校验和资产，桌面 profile 已升级到 0.2.5）。
 
 ![配置卡片（0.2.5）](docs/screenshots/config.png)
 
@@ -70,7 +70,7 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.5.tgz](dist/dsh-smart-workspace-0.2.5.tgz)（61,944 字节、23 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
 
-也可以直接从 [v0.2.5 Release 资产](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.5) 下载 `dsh-smart-workspace-0.2.5.tgz` 与 `SHA256SUMS`。
+也可以直接下载 [v0.2.5 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.5/dsh-smart-workspace-0.2.5.tgz)（61,944 字节，SHA-256 `bbec4d1fdbd6ffeabd073a0c83e3e1c0ff6c835363d182b3b3c42044e469916d`，已从 Release 实际下载核对）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.5/SHA256SUMS)。
 
 1. 在 DSH 的「插件」页选择安装本地插件包（`.tgz`），指向上面的文件；也可以通过宿主插件管理器调用 `install_bundle`，`target` 填该 tgz 的绝对路径。
 2. 按 DSH 提示重载或重启宿主，使新的客户端与服务端模块生效。
