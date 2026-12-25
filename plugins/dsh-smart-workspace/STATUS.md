@@ -349,3 +349,11 @@
 - 桌面 profile：2026-12-25 18:30（Asia/Shanghai）通过 `plugin_manager.install_bundle` 安装仓库 `dist/dsh-smart-workspace-0.2.1.tgz`，版本 0.2.1，结果 `application: applied`。运行中的桌面宿主随后热加载后端并新建空的 `~/.dsh/smart-workspace/state.json`（18:30:54）；若桌面窗口尚未显示新卡片，刷新页面或重启应用即可。
 - 清理记录：4 个测试会话、测试子目录 `D:\智能工作区\栗子账本第一版方案`、旧状态文件与测试 profile 均已从活动数据中移出；`~/.dsh/profiles/smarttest` 已移除，备份在本机 `.research/test-cleanup-backup/`，不随仓库分发。
 - 安装包不包含 `node_modules`；依赖 `@deepseek-ai/schemastery` 由宿主提供。
+
+### v0.2.9 许可证收紧发布记录（2026-12-25）
+
+- 提交 `d46e105393748ff2ea01bc5338f7e5f1794f63ac`（`chore(license): switch from MIT to AGPL-3.0-only for 0.2.9`），已推送 `main` 与标签 `v0.2.9`。
+- GitHub Release：<https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.9>（Release id `497419003`，标题「v0.2.9 · 许可证收紧为 AGPL-3.0-only」）。资产：`dsh-smart-workspace-0.2.9.tgz`（94,657 字节，id `941125198`）与 `SHA256SUMS`（202 字节，id `941125488`），均已下载复核，与仓库文件逐字节一致。
+- 安装包 SHA-256：`df4db96c8908464ba1053784fc27551adb17fc03dbdebe677e6199f15200a2a9`；24 个文件，内含 AGPL-3.0 全文 `LICENSE` 与 `"license": "AGPL-3.0-only"`。`dist/SHA256SUMS` 同时保留 0.2.8 与 0.2.9 两行并校验通过。
+- `npm test` **61 / 61**（代码未改）；GitHub License API 已识别为 `AGPL-3.0` / GNU Affero General Public License v3.0。
+- 桌面 profile：`plugin_manager.install_bundle` 安装最终 0.2.9，返回 `application: applied`；安装目录 `~/.dsh/profiles/desktop/node_modules/dsh-smart-workspace` 的 `package.json` 为 0.2.9 / `AGPL-3.0-only`，`LICENSE` 34,523 字节且 SHA-256 与仓库一致。重启 DSH 后插件详情/安装包版本显示为 0.2.9。
