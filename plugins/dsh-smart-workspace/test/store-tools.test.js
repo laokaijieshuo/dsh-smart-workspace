@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path'
 import { SmartWorkspaceStore } from '../lib/store.js'
 import { VECTOR_MODEL } from '../lib/vector.js'
 import {
-  defineSmartWorkspaceTools, readArea, resolveAreaDirectory, searchAreas,
+  defineSmartWorkspaceTools, enrichSearchResults, readArea, resolveAreaDirectory, searchAreas,
 } from '../lib/tools.js'
 import { ensureSmartWorkspace, samePath } from '../lib/workspace.js'
 
@@ -330,6 +330,34 @@ test('homes 可读：搜索同时给出标题目录与实际 home；sessionId / 
   assert.equal(ghost[0].sessionId, 's-ghost')
   assert.equal(ghost[0].available, false)
 
+  // 根下存在用户自己的同名真实目录（与受管 home 冲突）：不能被当作会话入口，搜索回退到真实 home，目录原样保留。
+  const conflictHome = join(root, '.smart-workspace', 'homes', 's-conflict')
+  const conflictTitle = join(root, '冲突保留的账本')
+  await mkdir(conflictHome, { recursive: true })
+  await mkdir(conflictTitle, { recursive: true })
+  await writeFile(join(conflictHome, 'mine.md'), '真实会话产物', 'utf8')
+  await writeFile(join(conflictTitle, 'mine.txt'), '用户自己的目录', 'utf8')
+  await store.trackSession({ id: 's-conflict', workspaceId: 'ws1', home: conflictHome })
+  store.updateSessionTitle('s-conflict', {
+    title: '冲突保留的账本', summary: '验证同名真实目录冲突时的安全回退。', dirName: '冲突保留的账本', directory: conflictTitle, titleSource: 'llm',
+  })
+  store.addSessionTags('s-conflict', ['同名冲突'], 3)
+  store.setSessionActive('s-conflict')
+  const enrichedConflict = await enrichSearchResults(store, root, searchAreas(store, '冲突保留的账本', { topK: 1 }))
+  assert.equal(enrichedConflict[0].sessionId, 's-conflict')
+  assert.ok(samePath(enrichedConflict[0].directory, conflictHome), '同名真实目录冲突时 directory 回退为真实 home')
+  assert.ok(samePath(enrichedConflict[0].homeDirectory, conflictHome))
+  assert.equal(enrichedConflict[0].entryAvailable, false)
+  assert.equal(enrichedConflict[0].available, true)
+  assert.equal(await readFile(join(conflictTitle, 'mine.txt'), 'utf8'), '用户自己的目录', '不覆盖用户同名目录')
+
+  // 标题入口缺失：搜索/工具展示和读取都回退到真实 home，不再给出不存在的目录。
+  const enrichedMissing = await enrichSearchResults(store, root, searchAreas(store, '家庭账本 收支记录', { topK: 1 }))
+  assert.equal(enrichedMissing[0].sessionId, 's-missing')
+  assert.ok(samePath(enrichedMissing[0].directory, homeMissing), '入口缺失时 directory 回退为真实 home')
+  assert.equal(enrichedMissing[0].entryAvailable, false)
+  assert.equal(enrichedMissing[0].available, true)
+
   // 根下标题链接存在：按 sessionId、标题目录、home 绝对路径、两种相对写法都读到同一物理目录。
   if (linked) {
     const bySession = await readArea(store, root, { sessionId: 's-linked', maxChars: 4000 })
@@ -376,13 +404,25 @@ test('homes 可读：搜索同时给出标题目录与实际 home；sessionId / 
   }
   await assert.rejects(readArea(store, root, { directory: outside }), /直接子目录|受管会话目录/)
 
-  // 工具层：搜索文本同时展示两类目录；read 支持 home 绝对路径并返回 homeDirectory。
+  // 工具层：搜索文本展示目录入口/实际存储及回退；read 支持 home 绝对路径并返回 homeDirectory。
   const [searchTool, readTool] = defineSmartWorkspaceTools({ store, getRuntime: () => ({ root, config: { maxReadChars: 4000 } }) })
   const search = await searchTool.execute({ query: '股市速览 单页PPT', topK: 3 }, { agent: { id: 's-missing' } })
   const searchText = searchTool.output.render({}, search)[0].text
   assert.ok(search.results[0].homeDirectory)
-  assert.match(searchText, /实际目录：/)
-  if (linked) assert.match(searchText, /标题目录：/)
+  if (linked) {
+    assert.equal(search.results[0].entryAvailable, true)
+    assert.match(searchText, /目录入口：/)
+    assert.match(searchText, /实际存储：/)
+  }
+  const fallbackSearch = await searchTool.execute({ query: '家庭账本 收支记录', topK: 1 }, {})
+  assert.equal(fallbackSearch.results[0].entryAvailable, false)
+  assert.ok(samePath(fallbackSearch.results[0].directory, homeMissing))
+  const fallbackSearchText = searchTool.output.render({}, fallbackSearch)[0].text
+  assert.match(fallbackSearchText, /实际存储：.*回退为实际存储/)
+  assert.ok(!fallbackSearchText.includes(titleMissing), '不再把不存在的入口路径交给模型')
+  const conflictSearch = await searchTool.execute({ query: '冲突保留的账本', topK: 1 }, {})
+  assert.equal(conflictSearch.results[0].entryAvailable, false)
+  assert.ok(samePath(conflictSearch.results[0].directory, conflictHome))
   const ghostResult = await searchTool.execute({ query: '失效目录', topK: 8 }, {})
   assert.equal(ghostResult.results[0].available, false)
   assert.match(searchTool.output.render({}, ghostResult)[0].text, /旧版遗留条目，无法读取/)

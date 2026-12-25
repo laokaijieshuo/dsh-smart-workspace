@@ -46,6 +46,59 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    async function apiPost(path, body, signal) {
+      let response
+      try {
+        response = await fetch(API + path, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body || {}),
+          signal,
+        })
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error
+        throw new Error('无法连接智能工作区后端：' + errorText(error))
+      }
+      let data
+      try {
+        data = await response.json()
+      } catch {
+        throw new Error('后端返回了无法解析的响应（HTTP ' + response.status + '）')
+      }
+      if (!response.ok || data?.ok === false) {
+        throw new Error(data?.error || '请求失败（HTTP ' + response.status + '）')
+      }
+      return data
+    }
+
+    async function writeClipboard(text) {
+      const value = String(text || '')
+      if (!value) throw new Error('没有可复制的路径')
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(value)
+          return
+        }
+      } catch { /* 某些浏览器/权限设置下退回 execCommand */ }
+      const area = document.createElement('textarea')
+      area.value = value
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.top = '-1000px'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      let copied = false
+      try {
+        area.focus()
+        area.select()
+        copied = document.execCommand('copy')
+      } finally {
+        area.remove()
+      }
+      if (!copied) throw new Error('浏览器不允许写入剪贴板，请手动选中路径复制')
+    }
+
     // ---- 一个很小的共享状态仓库：卡片和默认工作区策略读同一份状态 ----
     let state = {
       status: null,
@@ -126,6 +179,9 @@ window.__ModuleLoader__.load({
       file: ['M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20V3.5Z', 'M14 3.5V8h4'],
       spark: ['M12 3.5 14 9l5.5 2-5.5 2-2 5.5L10 13l-5.5-2L10 9l2-5.5Z', 'M19 3v3', 'M20.5 4.5h-3'],
       info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 11v5', 'M12 8h.01'],
+      copy: ['M9 9h10v11H9z', 'M5 15V4.5h10'],
+      external: ['M14 4h6v6', 'M20 4l-9 9', 'M10 5H5V19h14v-5'],
+      check: ['m5 12.5 4.2 4.2L19 7'],
     }
 
     function Toggle({ checked, disabled, busy, onChange, label }) {
@@ -141,10 +197,6 @@ window.__ModuleLoader__.load({
       const date = new Date(value)
       if (Number.isNaN(date.getTime())) return ''
       return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-    }
-
-    function dirNameOf(directory) {
-      return String(directory || '').split(/[\\/]/).filter(Boolean).pop() || ''
     }
 
     function pathsDiffer(left, right) {
@@ -209,6 +261,7 @@ window.__ModuleLoader__.load({
 .sw-banner svg{flex:none;margin-top:2px;}
 .sw-banner--error{color:var(--sw-ember);background:var(--sw-ember-wash);border:1px solid rgba(217,72,15,.12);}
 .sw-banner--warn{color:#9a5a20;background:rgba(241,238,234,.72);border:1px solid rgba(17,17,20,.06);}
+.sw-banner--ok{color:var(--sw-jade-ink);background:var(--sw-jade-wash);border:1px solid rgba(26,158,111,.14);}
 
 /* Four quiet metric cards — content layer, never glass. */
 .sw-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;}
@@ -276,6 +329,8 @@ window.__ModuleLoader__.load({
 .sw-btn--primary{color:#fff;border-color:rgba(0,0,0,.32);background:linear-gradient(180deg,#2c2c31 0%,#17171a 52%,#111114 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 8px 18px -10px rgba(17,17,20,.55);}
 .sw-btn--primary:hover:not(:disabled){background:linear-gradient(180deg,#35353b 0%,#1c1c20 52%,#141417 100%);}
 .sw-btn--small{height:30px;padding:0 12px;font-size:12px;font-weight:600;gap:5px;}
+.sw-btn--tint{color:var(--sw-jade-ink);background:var(--sw-jade-wash);border-color:rgba(26,158,111,.14);box-shadow:none;}
+.sw-btn--tint:hover:not(:disabled){background:rgba(26,158,111,.16);}
 .sw-note{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:1.5;color:var(--sw-tertiary);letter-spacing:0;}
 .sw-note--ok{color:var(--sw-jade-ink);}
 .sw-note--ok::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--sw-jade);flex:none;}
@@ -310,6 +365,8 @@ window.__ModuleLoader__.load({
 .sw-tags{display:flex;flex-wrap:wrap;gap:6px;}
 .sw-tag{display:inline-flex;align-items:center;padding:0 9px;height:22px;border-radius:999px;border:1px solid rgba(255,255,255,.9);background:rgba(255,255,255,.72);color:var(--sw-titanium);font-size:11px;font-weight:500;line-height:20px;letter-spacing:0;box-shadow:0 1px 2px -1px rgba(17,17,20,.12);}
 .sw-result__foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.sw-result__foot-main{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;}
+.sw-path-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .sw-preview{margin-top:2px;border-radius:14px;background:#fff;border:1px solid var(--sw-hair);overflow:hidden;}
 .sw-preview__head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--sw-hair);font-size:12px;line-height:1.5;color:var(--sw-titanium);letter-spacing:0;}
 .sw-preview pre{margin:0;padding:12px;max-height:260px;overflow:auto;font-family:var(--sw-mono);font-size:11.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sw-body);}
@@ -325,6 +382,8 @@ window.__ModuleLoader__.load({
 .sw-recent__main{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto;}
 .sw-recent__title{font-size:14.5px;font-weight:600;line-height:20px;letter-spacing:-.01em;color:var(--sw-ink);overflow-wrap:anywhere;}
 .sw-recent__meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--sw-tertiary);letter-spacing:0;}
+.sw-recent__path{font-size:11.5px;line-height:1.55;color:var(--sw-body);background:rgba(17,17,20,.04);border:1px solid rgba(17,17,20,.045);padding:5px 8px;border-radius:8px;align-self:flex-start;max-width:100%;overflow-wrap:anywhere;word-break:break-word;}
+.sw-recent__actions{margin-top:3px;}
 
 /* Fine print. */
 .sw-foot{display:flex;align-items:flex-start;gap:7px;padding:2px 6px 0;font-size:11.5px;line-height:1.65;color:var(--sw-tertiary);letter-spacing:0;}
@@ -417,6 +476,8 @@ window.__ModuleLoader__.load({
         const [searchState, setSearchState] = useState({ searched: false, results: [], error: '', query: '' })
         const [readingKey, setReadingKey] = useState('')
         const [readState, setReadState] = useState(null)
+        const [openingKey, setOpeningKey] = useState('')
+        const [pathNotice, setPathNotice] = useState(null)
 
         useEffect(() => { void refreshStatus() }, [])
         useEffect(() => {
@@ -426,6 +487,11 @@ window.__ModuleLoader__.load({
         }, [])
         // 原生配置或其它地方改了值：让草稿重新跟随服务端，避免旧草稿覆盖新设置。
         useEffect(() => { setDraft(draftFromServed(served)) }, [servedKey])
+        useEffect(() => {
+          if (!pathNotice) return undefined
+          const timer = setTimeout(() => setPathNotice(null), 4200)
+          return () => clearTimeout(timer)
+        }, [pathNotice])
 
         if (props?.view === 'summary') return null
 
@@ -523,6 +589,47 @@ window.__ModuleLoader__.load({
           } finally { setReadingKey('') }
         }
 
+        async function copyDirectory(path) {
+          try {
+            await writeClipboard(path)
+            setPathNotice({ kind: 'ok', text: '已复制完整路径：' + path })
+          } catch (error) {
+            setPathNotice({ kind: 'error', text: '复制路径失败：' + errorText(error) })
+          }
+        }
+
+        async function openDirectory(item) {
+          const id = item.sessionId || item.id
+          if (!id || openingKey) return
+          setOpeningKey(id)
+          setPathNotice(null)
+          try {
+            const data = await apiPost('/api/reveal', { sessionId: id })
+            setPathNotice({ kind: 'ok', text: '已在文件资源管理器中打开：' + data.path })
+          } catch (error) {
+            setPathNotice({ kind: 'error', text: '打开目录失败：' + errorText(error) })
+          } finally { setOpeningKey('') }
+        }
+
+        function pathActions(item, extraClass) {
+          if (!item?.directory) return null
+          const id = item.sessionId || item.id
+          const opening = openingKey === id
+          return h('div', { className: 'sw-path-actions' + (extraClass ? ' ' + extraClass : '') },
+            h('button', {
+              type: 'button', className: 'sw-btn sw-btn--small sw-btn--tint',
+              title: '在文件资源管理器中打开这个按标题命名的目录入口',
+              disabled: Boolean(openingKey),
+              onClick: () => { void openDirectory(item) },
+            }, h(Icon, { path: ICON.external, size: 12 }), opening ? '正在打开…' : '在资源管理器中打开'),
+            h('button', {
+              type: 'button', className: 'sw-btn sw-btn--small',
+              title: '复制完整入口路径（粘贴到资源管理器地址栏即可打开）：' + item.directory,
+              onClick: () => { void copyDirectory(item.directory) },
+            }, h(Icon, { path: ICON.copy, size: 12 }), '复制完整路径'),
+          )
+        }
+
         const ws = status?.workspace
         const totals = status?.totals || {}
         const recent = status?.recentSessions || []
@@ -547,6 +654,8 @@ window.__ModuleLoader__.load({
           ),
           runtime.error ? h('p', { className: 'sw-banner sw-banner--error', role: 'status' }, h(Icon, { path: ICON.info, size: 14 }), '状态刷新失败：' + runtime.error) : null,
           (status?.pending || []).length > 0 ? h('p', { className: 'sw-banner sw-banner--warn', role: 'status' }, h(Icon, { path: ICON.info, size: 14 }), '有 ' + status.pending.length + ' 个会话首轮处理待重试；下一轮对话或刷新后会继续。') : null,
+          pathNotice ? h('p', { className: 'sw-banner ' + (pathNotice.kind === 'error' ? 'sw-banner--error' : 'sw-banner--ok'), role: 'status' },
+            h(Icon, { path: pathNotice.kind === 'error' ? ICON.info : ICON.check, size: 14 }), pathNotice.text) : null,
 
           // Stats
           h('div', { className: 'sw-stats', 'aria-label': '智能工作区统计' },
@@ -627,7 +736,7 @@ window.__ModuleLoader__.load({
               ),
               h('button', { type: 'submit', className: 'sw-btn sw-btn--primary', disabled: !ready || searching || !query.trim() }, searching ? '检索中…' : '检索'),
             ),
-            h('p', { className: 'sw-section__hint' }, '只查本地索引，不读取任何文件。结果同时给出根目录下的「标题目录」和会话产物的真实「实际目录」；点「读取首层」会按 sessionId 读取实际目录第一层的文本文件（不递归子目录），标题链接缺失也能读到。'),
+            h('p', { className: 'sw-section__hint' }, '只查本地索引，不读取任何文件。「目录入口」按会话标题命名，经核验后才展示；入口缺失或与已有同名目录冲突时，回退显示「实际存储」并仍可打开、复制与读取。「读取首层」读取实际目录第一层的文本文件，不递归子目录。'),
             searchState.searched
               ? searchState.error
                 ? h('p', { className: 'sw-banner sw-banner--error', role: 'status' }, h(Icon, { path: ICON.info, size: 14 }), '检索失败：' + searchState.error)
@@ -637,6 +746,13 @@ window.__ModuleLoader__.load({
                     searchState.results.map((item) => {
                       const isReading = readingKey === item.sessionId
                       const preview = readState && readState.key === item.sessionId ? readState : null
+                      const entryAvailable = item.entryAvailable !== false
+                      const pathLabel = item.available === false ? '原记录目录' : (entryAvailable ? '目录入口' : '实际存储')
+                      const pathTitle = item.available === false
+                        ? '旧版遗留记录中的目录，当前不可读'
+                        : entryAvailable
+                          ? '根目录下经核验、确实指向该会话产物的目录入口；可在资源管理器中直接打开'
+                          : '目录入口缺失或与已有同名目录冲突，已安全回退为实际存储路径；可直接打开、复制或按会话读取'
                       return h('article', { key: item.sessionId, className: 'sw-result' },
                         h('div', { className: 'sw-result__head' },
                           h('div', { className: 'sw-result__title' }, h(Icon, { path: ICON.folder }), item.title,
@@ -645,13 +761,13 @@ window.__ModuleLoader__.load({
                           h('span', { className: 'sw-score', title: '本地向量相似度（含少量标题/词条命中加权）' }, '相关度 ' + Number(item.score).toFixed(2)),
                         ),
                         h('div', { className: 'sw-result__paths' },
-                          h('div', { className: 'sw-result__path sw-mono', title: '根目录下的标题目录入口（可能是指向实际目录的链接）' },
-                            h('span', { className: 'sw-path-label' }, '标题'),
+                          h('div', { className: 'sw-result__path sw-mono', title: pathTitle },
+                            h('span', { className: 'sw-path-label' }, pathLabel),
                             h('span', { className: 'sw-result__dir' }, item.directory),
                           ),
-                          pathsDiffer(item.homeDirectory, item.directory)
-                            ? h('div', { className: 'sw-result__path sw-result__path--home sw-mono', title: '会话产物的真实物理目录；读取时传 homeDirectory 或 sessionId 都可' },
-                              h('span', { className: 'sw-path-label' }, '实际'),
+                          entryAvailable && pathsDiffer(item.homeDirectory, item.directory)
+                            ? h('div', { className: 'sw-result__path sw-result__path--home sw-mono', title: '会话产物的实际物理存储位置（隐藏目录）；由 DSH 固定为会话根目录，一般不需要手动进入' },
+                              h('span', { className: 'sw-path-label' }, '实际存储'),
                               h('span', { className: 'sw-result__dir' }, item.homeDirectory),
                             )
                             : null,
@@ -659,7 +775,10 @@ window.__ModuleLoader__.load({
                         item.summary ? h('p', { className: 'sw-result__summary' }, item.summary) : null,
                         (item.tags || []).length > 0 ? h('div', { className: 'sw-tags' }, ...item.tags.map((tag, index) => h('span', { key: index, className: 'sw-tag' }, tag))) : null,
                         h('div', { className: 'sw-result__foot' },
-                          h('span', { className: 'sw-note' }, item.model ? '模型 ' + item.model : ''),
+                          h('div', { className: 'sw-result__foot-main' },
+                            h('span', { className: 'sw-note' }, item.model ? '模型 ' + item.model : ''),
+                            item.available === false ? null : pathActions(item),
+                          ),
                           item.available === false
                             ? h('span', { className: 'sw-note' }, '旧版遗留：目录不存在')
                             : h('button', { type: 'button', className: 'sw-btn sw-btn--small', disabled: Boolean(readingKey), onClick: () => { void readResult(item) } },
@@ -672,7 +791,7 @@ window.__ModuleLoader__.load({
                               ? h(React.Fragment, null,
                                 pathsDiffer(preview.data.homeDirectory, preview.data.directory)
                                   ? h('div', { className: 'sw-preview__path sw-mono' },
-                                    h('span', { className: 'sw-path-label' }, '实际目录'),
+                                    h('span', { className: 'sw-path-label' }, '实际存储'),
                                     h('span', null, preview.data.homeDirectory),
                                   )
                                   : null,
@@ -703,12 +822,15 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'sw-recent__badge', 'aria-hidden': 'true' }, h(Icon, { path: ICON.folder, size: 16 })),
                 h('div', { className: 'sw-recent__main' },
                   h('div', { className: 'sw-recent__title' }, item.title || '未命名会话'),
+                  item.directory
+                    ? h('div', { className: 'sw-recent__path sw-mono', title: item.entryAvailable === false || item.available === false ? '目录入口不可用，显示的是已回退的实际存储路径；可直接打开或复制' : '完整目录入口路径；可在资源管理器中直接打开或复制' }, item.directory)
+                    : h('div', { className: 'sw-recent__meta' }, '待建目录'),
                   h('div', { className: 'sw-recent__meta' },
-                    item.directory ? h('span', { className: 'sw-mono', title: pathsDiffer(item.homeDirectory, item.directory) ? `标题目录：${item.directory} ｜ 实际目录：${item.homeDirectory}` : item.directory }, dirNameOf(item.directory)) : h('span', null, '待建目录'),
-                    item.model ? h('span', null, '· ' + item.model) : null,
+                    item.model ? h('span', null, item.model) : null,
                     item.updatedAt ? h('span', null, '· ' + formatTime(item.updatedAt)) : null,
                     item.titleSource === 'model' ? h('span', { className: 'sw-tag' }, '模型命名') : null,
                   ),
+                  pathActions(item, 'sw-recent__actions'),
                   (item.tags || []).length > 0 ? h('div', { className: 'sw-tags' }, ...item.tags.slice(-5).map((tag, index) => h('span', { key: index, className: 'sw-tag' }, tag))) : null,
                 ),
               )),

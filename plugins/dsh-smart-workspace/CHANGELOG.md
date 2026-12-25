@@ -2,6 +2,33 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.7] — 2026-12-25
+
+修复「索引里的目录入口不在实际产物位置，资源管理器找不到、读取又只认隐藏 home」的体验问题，让真实存储、可打开入口、按会话读取三者各归其位且始终指向同一份产物。
+
+### 问题
+
+- 0.2.6 已能把旧状态回填到受管 home，并允许按 `sessionId` / `homeDirectory` 读取；但搜索与界面首先展示的是隐藏的 `.smart-workspace/homes/<sessionId>`，在资源管理器里既不好找，也不是用户认识的标题路径。
+- 反过来，根下标题目录可能被删除、改名、指向外部，或与用户自己的同名真实目录冲突；只按标题路径展示/打开/读取，会把人们带到错误的空壳目录。
+
+### 修复
+
+- `lib/reveal.js`（新增）：集中维护「目录入口 / 实际存储」语义与严格校验。`resolveRevealTarget` 只把「确实是指向该会话受管 home 的目录链接」当成标题入口；同名真实目录、指向别处的链接、伪造为其他会话的 home 一律不采信，回退真实 home，**绝不覆盖用户目录**。`resolveEntryDisplay` 为纯只读视图：入口有效时 `directory` 为根下友好路径且 `entryAvailable=true`；入口缺失/冲突时 `directory` 回退为真实 home 且 `entryAvailable=false`。新增 `openInFileManager`：只接受状态中已登记、经解析校验的会话目录，用参数数组在 Windows（`explorer.exe`）/macOS（`open`）/Linux（`xdg-open`）打开，不经过 shell、不接受任意请求路径；打开入口时按需自愈缺失链接。
+- `lib/tools.js`：新增 `enrichSearchResults`，`smart_workspace_search` 的结果与渲染同时给出「目录入口 / 实际存储 / entryAvailable / available」；入口失效时回退实际存储，不再把不存在的旧路径交给模型。`smart_workspace_read` 仍支持 `sessionId`、友好入口、真实 home 等全部定位方式，入口缺失或冲突时自动使用受管 home，仍只读第一层、不放宽越界限制。
+- `index.js`：`/api/search` 与 `/api/status` 接入异步只读入口视图，`recentSessions` 同时带 `entryAvailable/available`；新增 `POST /smart-workspace/api/reveal`（`{ sessionId }`），仅对已登记会话解析并打开入口/实际存储，错误带明确 HTTP 状态（404/409 等）。
+- `client.js`：检索结果与最近会话将两行路径标注为「目录入口」「实际存储」；新增「在资源管理器中打开」「复制完整路径」原生操作，提示成功或失败原因；「读取首层」仍按 `sessionId` 读取，不依赖入口存在。沿用手绘图标、Apple Liquid Glass 视觉令牌、键盘焦点与 1000px 窄屏适配，不引入外部字体或手写 SVG。
+
+### 测试
+
+- 新增 `test/reveal.test.js`（9 项）：优先友好入口且返回真实 home；入口被删后仅在用户打开时自愈；同名真实目录不覆盖且回退 home；指向别处的链接不采信；只读展示不擅自补建；伪造其他会话 home 被拒；仅 home 回退；旧记录/缺失记录明确报错；拒绝根外路径、指向根外的 junction 与根目录本身；三平台命令与参数数组、同步/异步失败传播。
+- 既有测试补充入口可用/缺失/同名冲突三种情况下的搜索 enrich、工具文本与 `entryAvailable/available` 断言；`npm test`：**57 / 57 通过**（7 个测试文件）；`npm run check` 与 `node --check index.js client.js` 通过。
+
+### 验证
+
+- 隔离真实宿主端到端 **25 / 25** 通过：真实模型首轮生成标题「资源管理器友好路径回归验证」与摘要；根下同名入口是指向 home 的 junction；在 home 写首层 `brief.md` 与嵌套 `nested/secret.txt` 后，搜索同时显示完整「目录入口」「实际存储」；卡片中打开资源管理器成功定位，复制完整路径成功，读取首层只返回 `brief.md`、不泄露嵌套文件；1000px 窄屏无裁切。
+- API 契约：GET 405、跨源 403、text/plain 415、坏 JSON 400、缺 sessionId 400、未知会话 404；`/api/search` 与真实文件系统、`/api/status` 一致。
+- 真实运行截图更新为 0.2.7 的配置卡片、检索结果与首层预览；发布记录见 [STATUS.md](./STATUS.md)。
+
 ## [0.2.6] — 2026-12-25
 
 修复「搜索能命中历史会话，但读取其真实产物目录被拒 / 索引没有反映 homes 实际位置」的问题。

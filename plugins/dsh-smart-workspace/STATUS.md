@@ -1,8 +1,47 @@
-# 验收状态 · v0.2.6
+# 验收状态 · v0.2.7
 
 最后更新：2026-12-25（Asia/Shanghai）
 
-**结论：0.2.6 修复「homes 下的真实会话产物未被索引反映、`smart_workspace_read` 拒绝读取真实 home / 标题链接缺失时不回退」的问题；48 / 48 单元测试通过。** 0.2.5 的 46 项验收记录保留在下方。
+**结论：0.2.7 修复「搜索索引给的是根下标题目录、但该目录链接缺失时无法打开/读取，用户只能看到不存在的路径；真实产物在隐藏 homes 下又不方便在资源管理器里找」的问题；新增严格的入口校验与安全回退，并支持在资源管理器打开、复制完整路径。57 / 57 单元测试、25 / 25 真实 DSH 宿主端到端检查通过。** 0.2.6 及更早的验收记录保留在下方。
+
+## v0.2.7 修复验收
+
+### 根因与现场
+
+- 用户现场（0.2.6）：`smart_workspace_search` 已能同时返回并列的标题目录与真实 home，但根下标题 junction 缺失时，索引/界面仍显示不存在的标题目录；调用 `smart_workspace_read` 用真实 home 也要靠 string 匹配且旧版根本没有统一校验。实际产物在 `D:\智能工作区\.smart-workspace\homes\<sessionId>`。
+- 另一个隐藏风险：旧 `resolveRevealTarget` 把根下任何同名真实目录都当成友好入口，没有验证它是否真的是指向该会话受管 home 的链接；如果用户自己建了同名目录，可能打开错目录、甚至覆盖用户内容。
+
+### 修复设计
+
+- **两种目录分开表达**：`homeDirectory` 永远是真实物理存储（`.smart-workspace/homes/<sessionId>`）；`directory` 是给人/工具使用的「目录入口」。
+- **严格入口校验（`lib/reveal.js`）**：只有当根下入口是链接（junction/symlink）且 `realpath` 严格等于该会话的受管 home 时，才算有效入口。同名真实目录、指向别处的链接、普通文件、伪造的其他会话 home、根外路径一律不采信；绝不覆盖用户目录、绝不打开错误目录。
+- **只读安全回退（`resolveEntryDisplay`）**：搜索 / 工具 / 状态接口中，入口缺失或冲突时 `directory` 回退为真实 home，并返回 `entryAvailable=false`、`available=true`（真实 home 存在且可读）；不会为展示而擅自创建目录或补链接。旧记录无 home 且无入口时保持 `available=false`，不伪造路径。
+- **按需自愈**：只有用户点「在资源管理器中打开」或宿主补切 cwd 时，才在入口缺失且 home 有效的情况下补建标题目录链接；补建后再次校验。自愈失败或同名冲突时直接打开真实 home，不覆盖。
+- **原生卡片与工具**：搜索卡片、最近会话与 `smart_workspace_search` 文本同时给出「目录入口」「实际存储」；入口失效会标「实际存储（回退）」并在提示中说明。`smart_workspace_read` 与 `/api/read` 继续按 `sessionId` 读取真实 home 首层，入口缺失/冲突时自动回退；不递归、不读隐藏/嵌套目录、不放宽越界限制。
+- **资源管理器操作**：新增 `POST /smart-workspace/api/reveal`（同源 + JSON + 仅状态中已登记会话），只允许打开经解析校验的目录，不接收调用方路径；按钮「在资源管理器中打开」「复制完整路径」。`GET` 返回 405、跨源 403、非 JSON 415、坏 JSON 400、缺 sessionId 400、未知会话 404。
+- **数据零触碰**：只改路由、展示与读取解析；不移动、不覆盖用户文件；状态文件结构向后兼容。
+
+### 自动化
+
+- `test/reveal.test.js` 扩为 **9 项**：友好入口优先且返回真实 home；入口被删后仅在用户打开时自愈；同名真实目录不覆盖且回退 home；指向别处的链接不采信；只读展示不擅自补建；伪造其他会话 home 被拒；仅 home 回退；旧记录/缺失记录明确报错；根外路径/越界 junction/根目录本身被拒；三平台命令参数数组、同步/异步失败传播。
+- `test/store-tools.test.js` 新增/更新回归：入口缺失、同名真实目录冲突两种情况下搜索 enrich 均回退真实 home、保留用户目录；工具文本分别显示「目录入口」/「实际存储（回退）」与「实际存储」；旧失效标题目录不再出现在结果中。
+- `npm test`：**57 pass / 0 fail**（7 个测试文件）；`npm run check` 通过。
+
+### 真实宿主回归（0.2.7）
+
+环境：全新隔离 `DSH_HOME=.research/e2e-home027`、profile `smarte2e027`、根 `.research/e2e-027-root`，监听 `127.0.0.1:17921`，模型 `deepseek-account/deepseek-flash`；未触碰真实用户工作区与真实状态。
+
+- 修复后代码通过 Playwright 驱动真实 DSH Web：`node e2e-027.mjs` **25 pass / 0 fail**（脚本 `.research/test-runner/e2e-027.mjs`；日志 `.research/e2e-027-run.log`，摘要 `.research/e2e-027-summary.json`）。说明：第一次重跑沿用了旧隔离状态，`activeSessions=2` 使一条「仅 1 个活跃会话」的测试预期失败（24/1，属测试环境未清）；归档旧状态、真正全新环境后为 25/0。
+- 全新会话未手动选工作区即进入「智能工作区」；真实模型生成标题「资源管理器友好路径回归」与摘要；根下同名入口 junction 指向 `homes/5f377654-52ec-4bfe-9692-1f61743be93e`。
+- 原生卡片显示「目录入口」「实际存储」两行完整路径；1440px 下不被截断，1000px 窄屏无横向裁切/按钮溢出；「复制完整路径」成功复制入口完整路径；「在资源管理器中打开」确实用入口路径打开资源管理器。
+- 「读取首层」只返回 `brief.md` 首层标记 `REVEAL-TOP-027-OK`，不返回 `nested/secret.txt` 标记；`/api/search` 的 `directory/homeDirectory/available` 与卡片一致；`/api/status` 在全新环境 `activeSessions=1` 且最近会话返回入口与真实 home。
+- `/api/reveal` 契约全部通过：GET 405、跨源 403、非 JSON 415、坏 JSON 400、缺字段 400、未知会话 404；卡片按钮使用同源 POST。
+- 截图（真实产品界面）：`docs/screenshots/config.png`、`search.png`、`preview.png`、`narrow.png`。
+
+### 构建与发布记录（0.2.7）
+
+- 安装包：`dist/dsh-smart-workspace-0.2.7.tgz`，24 个文件（不含测试与 `node_modules`），**75,502 字节**；SHA-256 `d98beed42ca0bc00d3e00be7c4306460a0904503aacb6bd59a235e61b8872c58`（`dist/SHA256SUMS` 已更新并校验）。
+- 发布：GitHub Release [v0.2.7](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.7)；提交、标签、资产下载复核与桌面安装记录在发布后补记于仓库主分支。
 
 ## v0.2.6 修复验收
 

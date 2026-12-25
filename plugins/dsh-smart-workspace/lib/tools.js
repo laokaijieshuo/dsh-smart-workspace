@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { HIDDEN_DIR, homeExists, homeForSession, homesRoot, isWithin } from './session-home.js'
+import { resolveEntryDisplay } from './reveal.js'
 import { cosineSimilarity, embedText } from './vector.js'
 import { samePath } from './workspace.js'
 
@@ -65,6 +66,19 @@ export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = 
   }
   scored.sort((a, b) => b.score - a.score || String(a.title).localeCompare(String(b.title)))
   return scored.slice(0, clampInt(topK, 1, 8, 4))
+}
+
+/**
+ * 把原始索引命中项补成「目录入口 / 实际存储 / 入口是否可用」视图。
+ * 入口指向别处、被删除或与用户同名真实目录冲突时，directory 回退为真实 home，
+ * 避免模型或界面按失效/错误的路径查找产物。
+ */
+export async function enrichSearchResults(store, root, results, logger = console) {
+  return Promise.all((results ?? []).map(async (item) => {
+    const entry = store.getSession(item.sessionId)
+    const view = await resolveEntryDisplay({ root, sessionId: item.sessionId, entry, logger })
+    return { ...item, ...view }
+  }))
 }
 
 /**
@@ -212,11 +226,17 @@ function searchResultText(results, summary) {
   const lines = [summary, '（已按相关度排序；只有确认需要时才用 smart_workspace_read 读取目标目录，读取不会递归子目录。）']
   results.forEach((item, index) => {
     lines.push(`${index + 1}. ${item.title}${item.current ? '（当前目录）' : ''} — 相关度 ${item.score.toFixed(2)}`)
-    lines.push(`   标题目录：${item.directory}`)
-    if (item.homeDirectory && !samePath(item.homeDirectory, item.directory)) {
-      lines.push(`   实际目录：${item.homeDirectory}（可按 home 路径或 sessionId 读取）`)
+    if (item.available === false) {
+      lines.push(`   原记录目录：${item.directory}`)
+      lines.push('   状态：目录不存在或不可读（旧版遗留条目，无法读取）')
+    } else if (item.entryAvailable === false) {
+      lines.push(`   实际存储：${item.directory}（目录入口缺失或冲突，已回退为实际存储）`)
+    } else {
+      lines.push(`   目录入口：${item.directory}`)
+      if (item.homeDirectory && !samePath(item.homeDirectory, item.directory)) {
+        lines.push(`   实际存储：${item.homeDirectory}（读取按 sessionId 或任一目录路径均可）`)
+      }
     }
-    if (item.available === false) lines.push('   状态：目录不存在或不可读（旧版遗留条目，无法读取）')
     if (item.tags.length > 0) lines.push(`   特征词条：${item.tags.join('、')}`)
     if (item.summary) lines.push(`   摘要：${item.summary}`)
   })
@@ -226,7 +246,7 @@ function searchResultText(results, summary) {
 export function defineSmartWorkspaceTools({ store, getRuntime }) {
   const searchTool = {
     name: 'smart_workspace_search',
-    description: '在当前智能工作区的本地向量索引里筛选相关的历史工作区目录（由标题、摘要和每 N 轮提炼的特征词条编码）。当用户提到以往的项目/对话/工作区，或当前任务可能需要参考别的目录时，先调用它找到候选目录；不会读取任何文件。每条结果同时给出标题目录（根下入口）和实际目录（.smart-workspace/homes/<sessionId> 物理目录），读取时两者和 sessionId 均可使用。随后只对最相关的一两个目录调用 smart_workspace_read。',
+    description: '在当前智能工作区的本地向量索引里筛选相关的历史工作区目录（由标题、摘要和每 N 轮提炼的特征词条编码）。当用户提到以往的项目/对话/工作区，或当前任务可能需要参考别的目录时，先调用它找到候选目录；不会读取任何文件。每条结果给出目录入口（经校验的根下友好路径；入口缺失或与用户目录冲突时回退为实际存储）与实际存储（.smart-workspace/homes/<sessionId> 物理目录），读取时 sessionId、directory 或 homeDirectory 均可使用。随后只对最相关的一两个目录调用 smart_workspace_read。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -249,13 +269,14 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
             items: {
               type: 'object',
               additionalProperties: false,
-              required: ['sessionId', 'workspaceId', 'title', 'directory', 'homeDirectory', 'available', 'summary', 'tags', 'model', 'current', 'score'],
+              required: ['sessionId', 'workspaceId', 'title', 'directory', 'homeDirectory', 'entryAvailable', 'available', 'summary', 'tags', 'model', 'current', 'score'],
               properties: {
                 sessionId: { type: 'string' },
                 workspaceId: { type: 'string' },
                 title: { type: 'string' },
                 directory: { type: 'string' },
                 homeDirectory: { type: 'string', description: '实际物理目录（homes/<sessionId>）；旧式会话与 directory 相同。' },
+                entryAvailable: { type: 'boolean', description: 'directory 是否为经过校验的目录入口；false 表示入口缺失或与用户真实目录冲突，已回退为实际存储。' },
                 available: { type: 'boolean', description: '目录当前是否存在且可读；false 表示旧版遗留条目，不应再尝试读取。' },
                 summary: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } },
@@ -276,7 +297,8 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
       if (!query) return { ok: false, summary: '请提供要查找的主题（query）。', results: [] }
       const currentSessionId = exec?.agent?.id ?? exec?.agent?.session?.id ?? ''
       const topK = clampInt(args?.topK, 1, 8, 4)
-      const results = searchAreas(store, query, { topK, currentSessionId })
+      const raw = searchAreas(store, query, { topK, currentSessionId })
+      const results = await enrichSearchResults(store, getRuntime().root, raw)
       if (results.length === 0) {
         return { ok: true, summary: '本地向量索引里没有找到相关的历史工作区目录。', results: [] }
       }
