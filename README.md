@@ -2,9 +2,9 @@
 
 > 面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai) 的原生插件：让工作区按对话主题自动生长——**首轮生成摘要标题、同名目录并切换工作目录；每 N 轮提炼特征词条；用本地向量索引按需查阅其他目录**。
 
-当前版本 **0.2.8**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题；0.2.7 严格校验根下标题入口并在缺失/冲突时安全回退真实 home，新增「在资源管理器中打开」「复制完整路径」。**0.2.8 聚焦模型 Token 使用与本地性能：标题只发送首条用户消息与末条助手回答，词条只取最近两轮，提示词/工具描述/结果文本更紧凑，输出上限与超时同步收紧；会话向量、工作区聚合向量均复用缓存，检索只做内存排序，目录可读性检查移到 topK 补全。功能语义、状态结构、读取范围保持不变。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
+当前版本 **0.2.9**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题；0.2.7 严格校验根下标题入口并在缺失/冲突时安全回退真实 home，新增「在资源管理器中打开」「复制完整路径」。**0.2.8 聚焦模型 Token 使用与本地性能：标题只发送首条用户消息与末条助手回答，词条只取最近两轮，提示词/工具描述/结果文本更紧凑，输出上限与超时同步收紧；会话向量、工作区聚合向量均复用缓存，检索只做内存排序，目录可读性检查移到 topK 补全。功能语义、状态结构、读取范围保持不变。0.2.9 将许可证由 MIT 收紧为 AGPL-3.0-only，代码逻辑与功能不变。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
 
-发布页：[GitHub Releases · v0.2.8](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.8)（独立安装包与校验和随 Release 发布）。
+发布页：[GitHub Releases · v0.2.9](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.9)（独立安装包与校验和随 Release 发布）。
 
 ![配置卡片（0.2.7，Apple Liquid Glass）](docs/screenshots/config.png)
 
@@ -127,9 +127,9 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 ## 安装
 
-仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.8.tgz](dist/dsh-smart-workspace-0.2.8.tgz)（81,916 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
+仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.9.tgz](dist/dsh-smart-workspace-0.2.9.tgz)（94,657 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
 
-也可以直接下载 [v0.2.8 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.8/dsh-smart-workspace-0.2.8.tgz)（81,916 字节，SHA-256 `b9170126c382a9a55019559833fb76eee557fd4b0c565b9c6d3127d443a50024`）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.8/SHA256SUMS)。这是 0.2.8 的最终源码与发布包；升级后需重启 DSH。
+也可以直接下载 [v0.2.9 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.9/dsh-smart-workspace-0.2.9.tgz)（94,657 字节，SHA-256 `df4db96c8908464ba1053784fc27551adb17fc03dbdebe677e6199f15200a2a9`）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.9/SHA256SUMS)。这是 0.2.9 的最终源码与发布包；升级后需重启 DSH。
 
 1. 在 DSH 的「插件」页选择安装本地插件包（`.tgz`），指向上面的文件；也可以通过宿主插件管理器调用 `install_bundle`，`target` 填该 tgz 的绝对路径。
 2. 按 DSH 提示重载或重启宿主，使新的客户端与服务端模块生效。
@@ -139,7 +139,7 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 ```bash
 cd plugins/dsh-smart-workspace
-npm pack                    # 生成 dsh-smart-workspace-0.2.8.tgz
+npm pack                    # 生成 dsh-smart-workspace-0.2.9.tgz
 npm test                    # 61 项单元测试
 npm run check               # node --check
 ```
@@ -309,6 +309,10 @@ npm pack          # 重新生成安装包
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 laokaijieshuo
+[AGPL-3.0-only](LICENSE) © 2026 laokaijieshuo
+
+本插件采用 **GNU Affero General Public License v3.0 only（AGPL-3.0-only）**。你可以自由使用、修改、分发及商业使用；但分发本插件的修改版或衍生作品，或通过网络向用户提供修改版服务时，必须按 AGPL-3.0 提供对应源码并保留许可声明，不得闭源。商业使用本身不被禁止。
+
+> 历史版本说明：v0.2.8 及更早的已发布安装包与 Release 仍按发布时公布的 MIT 许可提供，已授予的许可不能追溯撤销；v0.2.9 起采用 AGPL-3.0-only。若需要闭源商用授权，需另行联系版权人。
 
 > 本项目为个人实验项目，与 DeepSeek 官方无关。DSH 及 DeepSeek 名称归其权利人所有。

@@ -1,6 +1,6 @@
 # dsh-smart-workspace（智能工作区）
 
-> DeepSeek Harness 原生插件 · v0.2.8
+> DeepSeek Harness 原生插件 · v0.2.9
 >
 > 首轮自动生成摘要标题与同名目录入口并切换工作目录；每 N 轮提炼 1–2 个特征词条；以本地 384 维哈希向量索引按需查阅其他工作区，只读取目标目录第一层文本。产物保存在受管 home；搜索、界面与工具给出可用的资源管理器友好路径，也能按会话定位真实存储。
 
@@ -24,7 +24,7 @@
 
 ## 安装
 
-从仓库的 `dist/dsh-smart-workspace-0.2.8.tgz` 安装，或在本目录执行 `npm pack` 后安装生成的 tgz：
+从仓库的 `dist/dsh-smart-workspace-0.2.9.tgz` 安装，或在本目录执行 `npm pack` 后安装生成的 tgz：
 
 1. 在 DSH 的「插件」页安装本地插件包，或通过宿主插件管理器 `install_bundle({ target: '<tgz 绝对路径>' })`；
 2. 重载/重启宿主使新模块生效；
@@ -75,4 +75,8 @@ npm pack
 
 入口：`index.js`（Host）、`client.js`（浏览器）。模块说明见仓库根 README 的「架构」，验收记录见 [STATUS.md](./STATUS.md)，版本历史见 [CHANGELOG.md](./CHANGELOG.md)。
 
-MIT © 2026 laokaijieshuo · 与 DeepSeek 官方无关。
+## 许可证
+
+[AGPL-3.0-only](./LICENSE) © 2026 laokaijieshuo · 与 DeepSeek 官方无关。
+
+你可以按 AGPL-3.0 自由使用、修改和分发本插件；分发修改版或通过网络向用户提供服务时，须按许可证提供对应源码并保留许可声明。商业使用本身不被禁止，但不得闭源。

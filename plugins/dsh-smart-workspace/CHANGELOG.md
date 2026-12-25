@@ -2,6 +2,13 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.9] — 2026-12-25
+
+许可证收紧，功能与代码逻辑不变。
+
+- 许可证由 **MIT** 改为 **GNU Affero General Public License v3.0 only（AGPL-3.0-only）**：允许使用、修改、分发与商业使用，但分发修改版、衍生作品或通过网络向用户提供服务时，必须按 AGPL-3.0 提供对应源码并保留许可声明，不得闭源。
+- 同步更新根目录与插件目录的 `LICENSE` 全文、`package.json` 的 SPDX 标识 `AGPL-3.0-only`、仓库与插件 README 的许可说明；重新打包为 0.2.9，0.2.8 及更早版本的安装包仍按各自发布时的 MIT 许可提供。
+
 ## [0.2.8] — 2026-12-25
 
 降低模型 Token 消耗与检索延迟，不改功能语义、不减少存储字段、不放宽读取范围。
