@@ -147,6 +147,11 @@ window.__ModuleLoader__.load({
       return String(directory || '').split(/[\\/]/).filter(Boolean).pop() || ''
     }
 
+    function pathsDiffer(left, right) {
+      const normalize = (value) => String(value || '').replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
+      return Boolean(left && right && normalize(left) !== normalize(right))
+    }
+
     const CSS = `
 .sw-card{
   --sw-ink:#111114;--sw-body:#1d1d1f;--sw-titanium:#63636a;--sw-tertiary:#707078;
@@ -294,6 +299,13 @@ window.__ModuleLoader__.load({
 .sw-result__title svg{color:var(--sw-titanium);}
 .sw-score{flex:none;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;line-height:20px;padding:0 8px;border-radius:999px;color:var(--sw-jade-ink);background:var(--sw-jade-wash);letter-spacing:0;}
 .sw-result__dir{font-size:11.5px;color:var(--sw-tertiary);overflow-wrap:anywhere;letter-spacing:0;}
+.sw-result__paths{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.sw-result__path{display:flex;align-items:flex-start;gap:7px;min-width:0;}
+.sw-result__path .sw-path-label{flex:none;margin-top:1px;padding:0 6px;border-radius:6px;font-size:10px;font-weight:600;line-height:17px;letter-spacing:.02em;color:var(--sw-titanium);background:rgba(17,17,20,.055);}
+.sw-result__path--home .sw-path-label{color:var(--sw-jade-ink);background:var(--sw-jade-wash);}
+.sw-result__path--home{color:var(--sw-body);}
+.sw-preview__path{display:flex;align-items:flex-start;gap:7px;min-width:0;padding:8px 12px;border-bottom:1px solid var(--sw-hair);font-size:11px;line-height:1.5;color:var(--sw-tertiary);overflow-wrap:anywhere;letter-spacing:0;}
+.sw-preview__path .sw-path-label{flex:none;padding:0 6px;border-radius:6px;font-size:10px;font-weight:600;line-height:17px;color:var(--sw-jade-ink);background:var(--sw-jade-wash);}
 .sw-result__summary{font-size:13px;line-height:1.6;color:#3a3a3c;overflow-wrap:anywhere;letter-spacing:0;}
 .sw-tags{display:flex;flex-wrap:wrap;gap:6px;}
 .sw-tag{display:inline-flex;align-items:center;padding:0 9px;height:22px;border-radius:999px;border:1px solid rgba(255,255,255,.9);background:rgba(255,255,255,.72);color:var(--sw-titanium);font-size:11px;font-weight:500;line-height:20px;letter-spacing:0;box-shadow:0 1px 2px -1px rgba(17,17,20,.12);}
@@ -615,7 +627,7 @@ window.__ModuleLoader__.load({
               ),
               h('button', { type: 'submit', className: 'sw-btn sw-btn--primary', disabled: !ready || searching || !query.trim() }, searching ? '检索中…' : '检索'),
             ),
-            h('p', { className: 'sw-section__hint' }, '只查本地索引，不读取任何文件。结果只包含标题、摘要与特征词条；点「读取首层」才会按字符预算读取该目录第一层的文本文件（不递归子目录）。'),
+            h('p', { className: 'sw-section__hint' }, '只查本地索引，不读取任何文件。结果同时给出根目录下的「标题目录」和会话产物的真实「实际目录」；点「读取首层」会按 sessionId 读取实际目录第一层的文本文件（不递归子目录），标题链接缺失也能读到。'),
             searchState.searched
               ? searchState.error
                 ? h('p', { className: 'sw-banner sw-banner--error', role: 'status' }, h(Icon, { path: ICON.info, size: 14 }), '检索失败：' + searchState.error)
@@ -628,22 +640,42 @@ window.__ModuleLoader__.load({
                       return h('article', { key: item.sessionId, className: 'sw-result' },
                         h('div', { className: 'sw-result__head' },
                           h('div', { className: 'sw-result__title' }, h(Icon, { path: ICON.folder }), item.title,
-                            item.current ? h('span', { className: 'sw-pill' }, '当前目录') : null),
+                            item.current ? h('span', { className: 'sw-pill' }, '当前目录') : null,
+                            item.available === false ? h('span', { className: 'sw-pill sw-pill--warn' }, '目录不可读') : null),
                           h('span', { className: 'sw-score', title: '本地向量相似度（含少量标题/词条命中加权）' }, '相关度 ' + Number(item.score).toFixed(2)),
                         ),
-                        h('div', { className: 'sw-result__dir sw-mono' }, item.directory),
+                        h('div', { className: 'sw-result__paths' },
+                          h('div', { className: 'sw-result__path sw-mono', title: '根目录下的标题目录入口（可能是指向实际目录的链接）' },
+                            h('span', { className: 'sw-path-label' }, '标题'),
+                            h('span', { className: 'sw-result__dir' }, item.directory),
+                          ),
+                          pathsDiffer(item.homeDirectory, item.directory)
+                            ? h('div', { className: 'sw-result__path sw-result__path--home sw-mono', title: '会话产物的真实物理目录；读取时传 homeDirectory 或 sessionId 都可' },
+                              h('span', { className: 'sw-path-label' }, '实际'),
+                              h('span', { className: 'sw-result__dir' }, item.homeDirectory),
+                            )
+                            : null,
+                        ),
                         item.summary ? h('p', { className: 'sw-result__summary' }, item.summary) : null,
                         (item.tags || []).length > 0 ? h('div', { className: 'sw-tags' }, ...item.tags.map((tag, index) => h('span', { key: index, className: 'sw-tag' }, tag))) : null,
                         h('div', { className: 'sw-result__foot' },
                           h('span', { className: 'sw-note' }, item.model ? '模型 ' + item.model : ''),
-                          h('button', { type: 'button', className: 'sw-btn sw-btn--small', disabled: Boolean(readingKey), onClick: () => { void readResult(item) } },
-                            h(Icon, { path: ICON.file, size: 12 }), isReading ? '读取中…' : '读取首层'),
+                          item.available === false
+                            ? h('span', { className: 'sw-note' }, '旧版遗留：目录不存在')
+                            : h('button', { type: 'button', className: 'sw-btn sw-btn--small', disabled: Boolean(readingKey), onClick: () => { void readResult(item) } },
+                              h(Icon, { path: ICON.file, size: 12 }), isReading ? '读取中…' : '读取首层'),
                         ),
                         preview ? h('div', { className: 'sw-preview' },
                           preview.loading ? h('div', { className: 'sw-preview__head' }, '正在读取首层文本…') : preview.error
                             ? h('div', { className: 'sw-preview__head', style: { color: 'var(--dsw-alias-state-error-primary)' } }, '读取失败：' + preview.error)
                             : preview.data
                               ? h(React.Fragment, null,
+                                pathsDiffer(preview.data.homeDirectory, preview.data.directory)
+                                  ? h('div', { className: 'sw-preview__path sw-mono' },
+                                    h('span', { className: 'sw-path-label' }, '实际目录'),
+                                    h('span', null, preview.data.homeDirectory),
+                                  )
+                                  : null,
                                 h('div', { className: 'sw-preview__head' },
                                   h('span', null, (preview.data.files || []).length + ' 个文件：' + ((preview.data.files || []).join('、') || '无')),
                                   preview.data.truncated ? h('span', { className: 'sw-pill sw-pill--warn' }, '已按预算截断') : null,
@@ -672,7 +704,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'sw-recent__main' },
                   h('div', { className: 'sw-recent__title' }, item.title || '未命名会话'),
                   h('div', { className: 'sw-recent__meta' },
-                    item.directory ? h('span', { className: 'sw-mono', title: item.directory }, dirNameOf(item.directory)) : h('span', null, '待建目录'),
+                    item.directory ? h('span', { className: 'sw-mono', title: pathsDiffer(item.homeDirectory, item.directory) ? `标题目录：${item.directory} ｜ 实际目录：${item.homeDirectory}` : item.directory }, dirNameOf(item.directory)) : h('span', null, '待建目录'),
                     item.model ? h('span', null, '· ' + item.model) : null,
                     item.updatedAt ? h('span', null, '· ' + formatTime(item.updatedAt)) : null,
                     item.titleSource === 'model' ? h('span', { className: 'sw-tag' }, '模型命名') : null,

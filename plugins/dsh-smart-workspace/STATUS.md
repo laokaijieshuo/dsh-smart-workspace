@@ -1,8 +1,45 @@
-# 验收状态 · v0.2.5
+# 验收状态 · v0.2.6
 
 最后更新：2026-12-25（Asia/Shanghai）
 
-**结论：0.2.5 已修复「索引标题目录与实际产物不一致」和「空白草稿另铸会话 ID」两个真实问题，46 / 46 单元测试通过，并在隔离的真实 DSH 宿主完成真实模型回归、原生配置卡片回归、重启持久化验证与测试数据清理。**
+**结论：0.2.6 修复「homes 下的真实会话产物未被索引反映、`smart_workspace_read` 拒绝读取真实 home / 标题链接缺失时不回退」的问题；48 / 48 单元测试通过。** 0.2.5 的 46 项验收记录保留在下方。
+
+## v0.2.6 修复验收
+
+### 根因
+
+- 用户现场：`smart_workspace_search` 命中的条目标题为「股市速览单页PPT生成」，但给出的 `D:\智能工作区\股市速览单页PPT生成` 不存在；真实产物在 `D:\智能工作区\.smart-workspace\homes\<sessionId>`。直接对真实 home 调用 `smart_workspace_read` 被「只允许根目录直接子目录」拒绝。
+- 代码层：旧 `state.json` 的会话记录只有标题目录 `directory`，没有 `home`；聚合索引也不保存物理目录；`searchAreas` 只返回 `directory`；`resolveAreaDirectory` / `readArea` 只接受根下直接子目录，既不接受 `homes/<sessionId>`，也不会在根标题链接缺失时回退。
+
+### 修复设计
+
+- **两个路径都记录**：会话与聚合索引同时保存 `home` / `homeDirectory`（物理 `.smart-workspace/homes/<sessionId>`）与 `directory`（根下可辨认的标题目录）。搜索结果和界面同时显示两者；二者相同时只显示一次。
+- **旧状态自动回填**：插件启动、配置热更新时调用 `backfillSessionHomes()`；仅当受管 home 真实存在才写入，幂等，不修改会话 `updatedAt`，不改变 cwd，不移动任何文件。
+- **按真实位置读取**：`smart_workspace_read` 接受 `sessionId`、`homeDirectory`、`directory`、`homes/<sessionId>`、`.smart-workspace/homes/<sessionId>` 或根下普通直接子目录。根标题链接缺失时自动回退到该会话的受管 home（若按索引标题目录也能经由会话记录找回 home）。
+- **安全边界不放宽**：只允许受管 home **本身**（或根下直接子目录）；仍然拒绝 `.smart-workspace` 本身、`homes` 根、home 下的嵌套子目录（如 `renders/`）、`..` 越界以及指向受管范围之外的 junction/symlink。仍只读取目标目录**第一层**文本、不递归、有字符预算。
+- **不触碰用户文件**：修复只改插件状态与索引、读取路径与界面展示；产物文件一处都不搬。
+
+### 自动化
+
+- 测试文件：`test/orchestrator.test.js`、`test/store-tools.test.js` 新增 2 项回归（旧状态回填；homes 可读与回退/越界）。
+- `npm test`：**48 pass / 0 fail**（6 个测试文件）；`npm run check` 与全部源文件 `node --check` 通过。
+- 覆盖：旧状态回填幂等且不改 cwd；搜索同时含标题目录/实际 home；按 `sessionId`、标题、home 绝对路径、`homes/<id>`、`.smart-workspace/homes/<id>` 五种方式读取同一目录；标题链接缺失时按 `sessionId`/标题自动回退；只读第一层、不进嵌套；拒绝隐藏根、`homes` 根、嵌套目录、普通越界目录及指向外部的 junction；工具 schema、渲染与 `homeDirectory` 字段。
+
+### 真实宿主回归（0.2.6）
+
+环境：隔离 `DSH_HOME=.research/e2e-home026` 与 `smarte2e026` profile，安装重新打包的 `dist/dsh-smart-workspace-0.2.6.tgz`，监听 `127.0.0.1:17920`；模型 `deepseek-account/deepseek-flash`；测试根目录 `.research/e2e-026-root`（未触碰真实工作区）。
+
+- 全新会话默认进入「智能工作区」；首轮后标题「索引记录真实产物目录回归验证」、摘要由真实模型生成，根下同名 junction 指向 `homes/<sessionId>`。
+- 在该 home 写首层 `brief.md` 与 `nested/secret.txt`，随后删除根下标题链接。`/api/search` 命中且返回 `directory`、`homeDirectory`、`available=true`；`/api/read?sessionId=…` 返回 200，内容含首层标记、不含嵌套标记；按实际 home 与旧标题路径读取都落到同一 home。
+- 原生配置卡片显示「标题 / 实际」两条路径；搜索命中后点击「读取首层」，预览含首层标记、不含嵌套标记；1440px 与 1000px 截图目检通过。隔离 E2E 脚本 `e2e-026.mjs` **18 / 18** 项通过。
+- 自动回填：停宿主后删去某历史会话的 `home` 和索引 `homeDirectory`，重启加载 0.2.6；日志输出「已回填 1 个历史会话的物理 home 路径」，会话 `home` 与索引 `homeDirectory` / `home` 均恢复为真实 home。
+- 真实 `state.json` 副本演练：2 个已有受管 home 的 active 会话均可补齐实际目录；其余无受管 home、根标题链接也不存在的旧条目保持不可读，不伪造路径、不移动文件。
+- 测试宿主已停止，隔离 profile / 测试根 / 测试状态已删除。
+
+### 构建与发布记录（0.2.6）
+
+- 安装包：`dist/dsh-smart-workspace-0.2.6.tgz`（23 个文件，不含 `node_modules`）；最终大小与 SHA-256 以仓库 `dist/SHA256SUMS`、本文件发布记录和 GitHub Release 资产为准。
+- Git 提交、标签、Release 资产与桌面 profile 安装结果在发布完成后记录。
 
 ## v0.2.5 修复验收
 

@@ -95,6 +95,9 @@ export async function apply(ctx, config) {
     const run = async () => {
       const next = await buildRuntime()
       runtime = next
+      try { await service.backfillSessionHomes() } catch (error) {
+        logger.warn?.(`[smart-workspace] 回填历史会话 home 失败：${String(error?.message ?? error)}`)
+      }
       return next
     }
     refreshChain = refreshChain.then(run, run)
@@ -105,6 +108,12 @@ export async function apply(ctx, config) {
   const getRuntime = () => runtime
 
   const service = new SmartWorkspaceService({ ctx, store, getRuntime, logger })
+  try {
+    const repaired = await service.backfillSessionHomes()
+    if (repaired > 0) logger.info?.(`[smart-workspace] 已回填 ${repaired} 个历史会话的物理 home 路径。`)
+  } catch (error) {
+    logger.warn?.(`[smart-workspace] 回填历史会话 home 失败：${String(error?.message ?? error)}`)
+  }
 
   // 0) 新会话创建前置：把物理 home 固定为会话 header.cwd（第一轮起产物即写入同一位置）。
   ctx.effect(() => installSessionHomePolicy({

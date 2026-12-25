@@ -1,10 +1,12 @@
 // 给模型的两个工具：
 //   smart_workspace_search —— 用本地向量索引筛选相关的历史工作区目录（只读索引，不碰文件）；
 //   smart_workspace_read   —— 按需读取某一个目标目录的浅层文本文件（只读一层，不递归子目录）。
-// 两个工具都只允许访问智能工作区根目录下的直接子目录，避免任意路径读取。
+// 两个工具都只允许访问智能工作区根目录下的直接子目录，以及受管会话的物理 home
+// （root/.smart-workspace/homes/<sessionId>，可通过 home 路径或 sessionId 指定）。
+import { existsSync } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
-import { HIDDEN_DIR, isManagedHome } from './session-home.js'
+import { HIDDEN_DIR, homeExists, homeForSession, homesRoot, isWithin } from './session-home.js'
 import { cosineSimilarity, embedText } from './vector.js'
 import { samePath } from './workspace.js'
 
@@ -50,6 +52,10 @@ export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = 
       workspaceId: entry.workspaceId,
       title: entry.title || entry.dirName || '未命名目录',
       directory: entry.directory,
+      // 真实物理目录：新式会话在 root/.smart-workspace/homes/<sessionId>；旧式根目录会话与 directory 相同。
+      homeDirectory: entry.home || entry.directory,
+      // 旧版遗留会话可能既没有受管 home，根下标题链接也已不存在：明确标出，避免用户把它当成可读结果。
+      available: Boolean((entry.home && existsSync(entry.home)) || (entry.directory && existsSync(entry.directory))),
       summary: entry.summary || '',
       tags: (entry.tags ?? []).map((tag) => tag.text),
       model: entry.modelKey,
@@ -62,33 +68,68 @@ export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = 
 }
 
 /**
- * 将目录限制为智能工作区根目录的直接子目录，并解析真实路径（阻止 .. 与符号链接越界）。
- * 新式会话的标题目录是指向该会话 home 的链接：词法上仍是根的直接子目录，
- * 真实路径落在 root/.smart-workspace/homes 下属于受管目标，予以放行。
+ * 将目录限制为以下两类，并解析真实路径（阻止 .. 与符号链接越界）：
+ *   1) 智能工作区根目录的直接子目录（含指向受管 home 的标题目录链接）；
+ *   2) 受管会话的物理 home：root/.smart-workspace/homes/<sessionId>，
+ *      支持绝对路径、.smart-workspace/homes/<id>、homes/<id> 三种写法。
+ * 隐藏目录本身、homes 根、home 的嵌套子目录、普通外链一律拒绝。
  */
 export async function resolveAreaDirectory(root, input, sessionDirectory) {
   if (!root) throw new Error('智能工作区尚未初始化')
   let realRoot
   try { realRoot = await realpath(root) } catch { throw new Error('智能工作区根目录不存在') }
+  const lexicalRoot = resolve(root)
+  const lexicalHomes = resolve(homesRoot(lexicalRoot))
+  let realHomes = lexicalHomes
+  try { realHomes = await realpath(lexicalHomes) } catch { /* homes 尚未创建 */ }
   let candidate
   if (sessionDirectory) candidate = sessionDirectory
-  else if (input) candidate = isAbsolute(input) ? input : join(realRoot, input)
-  else throw new Error('请提供 directory（目录名或绝对路径）或 sessionId')
+  else if (input) {
+    const raw = String(input).trim()
+    if (!raw) throw new Error('请提供 directory（目录名、目录绝对路径或 homes/<sessionId>）或 sessionId')
+    // 允许直接用 homes/<id> 或 .smart-workspace/homes/<id> 这种相对物理路径。
+    const alias = raw.match(/^(?:\.smart-workspace[\\/]+)?homes[\\/]+(.+)$/i)
+    if (!isAbsolute(raw) && alias) candidate = resolve(lexicalHomes, alias[1])
+    else candidate = isAbsolute(raw) ? resolve(raw) : resolve(realRoot, raw)
+  } else throw new Error('请提供 directory（目录名、目录绝对路径或 homes/<sessionId>）或 sessionId')
   candidate = resolve(candidate)
-  // 先做词法层校验：即使目标不存在，也直接告知「只允许直接子目录」，
-  // 不泄露根目录之外任意路径是否存在。
+  const parent = dirname(candidate)
+  const rootChild = samePath(parent, realRoot)
+  const homeChild = samePath(parent, lexicalHomes) || samePath(parent, realHomes)
+  // 先做词法层校验：即使目标不存在，也直接告知允许范围，不泄露根目录之外任意路径是否存在。
   if (samePath(candidate, realRoot)) throw new Error('不能读取根目录本身，请选择一个子目录')
-  if (!samePath(dirname(candidate), realRoot)) throw new Error('只允许读取智能工作区根目录下的直接子目录')
-  if (basename(candidate).toLowerCase() === HIDDEN_DIR) throw new Error('隐藏工作目录不能作为检索目标')
+  if (samePath(candidate, lexicalHomes) || samePath(candidate, realHomes)) throw new Error('homes 根目录不能直接作为检索目标，请指定会话目录或 sessionId')
+  if (rootChild && basename(candidate).toLowerCase() === HIDDEN_DIR) throw new Error('隐藏工作目录不能作为检索目标')
+  if (!rootChild && !homeChild) {
+    if (isWithin(candidate, lexicalHomes) || isWithin(candidate, realHomes)) {
+      throw new Error('只允许读取 homes 目录下的直接会话目录（homes/<sessionId>），不读取其嵌套子目录')
+    }
+    throw new Error('只允许读取智能工作区根目录下的直接子目录，或受管会话目录（homes/<sessionId>）')
+  }
   let realTarget
   try { realTarget = await realpath(candidate) } catch { throw new Error(`目标目录不存在：${candidate}`) }
   if (samePath(realTarget, realRoot)) throw new Error('不能读取根目录本身，请选择一个子目录')
-  if (!isManagedHome(realRoot, realTarget) && !samePath(dirname(realTarget), realRoot)) {
-    throw new Error('只允许读取智能工作区根目录下的直接子目录')
+  const targetParent = dirname(realTarget)
+  // realpath 之后再次校验，防止通过符号链接/junction 越界到 homes 之外或根之外。
+  const targetIsManagedHome = samePath(targetParent, realHomes) && isWithin(realTarget, realHomes)
+  if (rootChild) {
+    const targetIsRootChild = samePath(targetParent, realRoot) && !isWithin(realTarget, realHomes)
+    if (!targetIsManagedHome && !targetIsRootChild) {
+      throw new Error('只允许读取智能工作区根目录下的直接子目录，或指向受管会话 home 的标题目录')
+    }
+  } else if (!targetIsManagedHome) {
+    throw new Error('只允许读取受管会话目录（homes/<sessionId>），链接不能指向其他位置')
   }
   const info = await stat(realTarget)
   if (!info.isDirectory()) throw new Error('目标不是目录')
-  return { realRoot, realTarget, displayTarget: candidate }
+  // 标题目录用根下入口展示；直接按 home 路径读取时展示真实物理路径。
+  return {
+    realRoot,
+    realTarget,
+    displayTarget: homeChild ? realTarget : candidate,
+    homeDirectory: realTarget,
+    isHome: targetIsManagedHome,
+  }
 }
 
 /** 读取目标目录的浅层文本（仅一层文件，不进入子目录）。 */
@@ -99,7 +140,33 @@ export async function readArea(store, root, { directory, sessionId, maxChars = 4
     if (!session) throw new Error('找不到该会话对应的目录')
     if (session.status !== 'active' || !session.directory) throw new Error('该会话尚未生成目录')
   }
-  const { realTarget, displayTarget } = await resolveAreaDirectory(root, directory, session?.directory)
+  let candidate = directory
+  if (!candidate && session) candidate = session.directory
+  let fallbackHome = session?.home || ''
+  if (!fallbackHome && sessionId && root && await homeExists(root, sessionId)) {
+    fallbackHome = homeForSession(root, sessionId)
+  }
+  // 旧状态可能尚未回填 home；若调用方传入的是索引里的标题目录，也按会话映射找回真实 home。
+  if (!fallbackHome && directory && root) {
+    const lexical = isAbsolute(directory) ? resolve(directory) : resolve(root, directory)
+    const match = store.listSessions().find((item) => item.status === 'active' && item.directory && samePath(item.directory, lexical))
+    if (match) {
+      fallbackHome = match.home || (await homeExists(root, match.id) ? homeForSession(root, match.id) : '')
+    }
+  }
+  let resolved
+  try {
+    resolved = await resolveAreaDirectory(root, candidate)
+  } catch (error) {
+    // 标题目录链接可能尚未建立/被删除，但物理 home 仍在：自动回退到 home，保证索引与读取一致。
+    if (!fallbackHome) throw error
+    try {
+      resolved = await resolveAreaDirectory(root, fallbackHome)
+    } catch {
+      throw error
+    }
+  }
+  const { realTarget, displayTarget, homeDirectory } = resolved
   let entries
   try { entries = await readdir(realTarget, { withFileTypes: true }) } catch { throw new Error('目标目录不可读') }
   entries.sort((a, b) => a.name.localeCompare(b.name))
@@ -133,6 +200,7 @@ export async function readArea(store, root, { directory, sessionId, maxChars = 4
     // 展示标题目录（用户可辨认、索引里保存的路径）；读取物理上跟随链接到会话 home。
     directory: displayTarget,
     directoryName: basename(displayTarget),
+    homeDirectory: homeDirectory || realTarget,
     files,
     content: parts.join('').trim(),
     truncated,
@@ -144,7 +212,11 @@ function searchResultText(results, summary) {
   const lines = [summary, '（已按相关度排序；只有确认需要时才用 smart_workspace_read 读取目标目录，读取不会递归子目录。）']
   results.forEach((item, index) => {
     lines.push(`${index + 1}. ${item.title}${item.current ? '（当前目录）' : ''} — 相关度 ${item.score.toFixed(2)}`)
-    lines.push(`   目录：${item.directory}`)
+    lines.push(`   标题目录：${item.directory}`)
+    if (item.homeDirectory && !samePath(item.homeDirectory, item.directory)) {
+      lines.push(`   实际目录：${item.homeDirectory}（可按 home 路径或 sessionId 读取）`)
+    }
+    if (item.available === false) lines.push('   状态：目录不存在或不可读（旧版遗留条目，无法读取）')
     if (item.tags.length > 0) lines.push(`   特征词条：${item.tags.join('、')}`)
     if (item.summary) lines.push(`   摘要：${item.summary}`)
   })
@@ -154,7 +226,7 @@ function searchResultText(results, summary) {
 export function defineSmartWorkspaceTools({ store, getRuntime }) {
   const searchTool = {
     name: 'smart_workspace_search',
-    description: '在当前智能工作区的本地向量索引里筛选相关的历史工作区目录（由标题、摘要和每 N 轮提炼的特征词条编码）。当用户提到以往的项目/对话/工作区，或当前任务可能需要参考别的目录时，先调用它找到候选目录；不会读取任何文件。若需要读取，随后只对最相关的一两个目录调用 smart_workspace_read。',
+    description: '在当前智能工作区的本地向量索引里筛选相关的历史工作区目录（由标题、摘要和每 N 轮提炼的特征词条编码）。当用户提到以往的项目/对话/工作区，或当前任务可能需要参考别的目录时，先调用它找到候选目录；不会读取任何文件。每条结果同时给出标题目录（根下入口）和实际目录（.smart-workspace/homes/<sessionId> 物理目录），读取时两者和 sessionId 均可使用。随后只对最相关的一两个目录调用 smart_workspace_read。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -177,12 +249,14 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
             items: {
               type: 'object',
               additionalProperties: false,
-              required: ['sessionId', 'workspaceId', 'title', 'directory', 'summary', 'tags', 'model', 'current', 'score'],
+              required: ['sessionId', 'workspaceId', 'title', 'directory', 'homeDirectory', 'available', 'summary', 'tags', 'model', 'current', 'score'],
               properties: {
                 sessionId: { type: 'string' },
                 workspaceId: { type: 'string' },
                 title: { type: 'string' },
                 directory: { type: 'string' },
+                homeDirectory: { type: 'string', description: '实际物理目录（homes/<sessionId>）；旧式会话与 directory 相同。' },
+                available: { type: 'boolean', description: '目录当前是否存在且可读；false 表示旧版遗留条目，不应再尝试读取。' },
                 summary: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } },
                 model: { type: 'string' },
@@ -212,13 +286,13 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
 
   const readTool = {
     name: 'smart_workspace_read',
-    description: '只读地查看某个工作区目录里的文件（仅该目录第一层的文本文件，不递归子目录，最多返回设置的字符预算）。目标必须是智能工作区根目录的直接子目录。通常先用 smart_workspace_search 找到目录，再只读取真正需要的目录；不要把它当文件浏览器反复遍历。',
+    description: '只读地查看某个工作区目录里的文件（仅该目录第一层的文本文件，不递归子目录，最多返回设置的字符预算）。目标可以是智能工作区根目录的直接子目录（标题目录）、搜索结果的 directory / homeDirectory（.smart-workspace/homes/<sessionId>），或直接传 sessionId。通常先用 smart_workspace_search 找到目录，再只读取真正需要的目录；不要把它当文件浏览器反复遍历。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        directory: { type: 'string', description: '目标目录：可传搜索结果的 directory 绝对路径，或根目录下的目录名。' },
-        sessionId: { type: 'string', description: '也可以直接传搜索结果的 sessionId；不传 directory 时使用。' },
+        directory: { type: 'string', description: '目标目录：可传搜索结果的 directory（标题目录）、homeDirectory（homes/<sessionId> 物理目录）、根目录下的目录名，或 homes/<sessionId> 相对路径。' },
+        sessionId: { type: 'string', description: '也可直接传搜索结果的 sessionId；即使根下标题链接缺失，也会读取该会话的受管 home。' },
         maxChars: { type: 'integer', minimum: 500, maximum: 16000, description: '本次最多返回的字符数；默认使用插件设置（通常 4000）。' },
       },
     },
@@ -226,18 +300,20 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
       schema: {
         type: 'object',
         additionalProperties: false,
-        required: ['ok', 'summary', 'directory', 'files', 'content'],
+        required: ['ok', 'summary', 'directory', 'homeDirectory', 'files', 'content'],
         properties: {
           ok: { type: 'boolean' },
           summary: { type: 'string' },
           directory: { type: 'string' },
+          homeDirectory: { type: 'string', description: '实际读取的物理目录；新式会话为 homes/<sessionId>，普通目录与 directory 相同。' },
           files: { type: 'array', items: { type: 'string' } },
           content: { type: 'string' },
         },
       },
       render(_args, value) {
         if (!value.ok) return [{ type: 'text', text: value.summary }]
-        const header = `${value.summary}\n目录：${value.directory}`
+        let header = `${value.summary}\n目录：${value.directory}`
+        if (value.homeDirectory && !samePath(value.homeDirectory, value.directory)) header += `\n实际目录：${value.homeDirectory}`
         return [{ type: 'text', text: value.content ? `${header}\n${value.content}` : `${header}\n（目录内没有可读取的文本文件。）` }]
       },
     },
@@ -255,11 +331,12 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
           ok: true,
           summary: `读取了 ${area.files.length} 个文件${suffix}。`,
           directory: area.directory,
+          homeDirectory: area.homeDirectory,
           files: area.files,
           content: area.content,
         }
       } catch (error) {
-        return { ok: false, summary: String(error?.message ?? error), directory: '', files: [], content: '' }
+        return { ok: false, summary: String(error?.message ?? error), directory: '', homeDirectory: '', files: [], content: '' }
       }
     },
   }

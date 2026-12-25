@@ -7,6 +7,7 @@ import { SmartWorkspaceService } from '../lib/orchestrator.js'
 import { ensureSessionHome, isManagedHome } from '../lib/session-home.js'
 import { SmartWorkspaceStore } from '../lib/store.js'
 import { searchAreas, readArea } from '../lib/tools.js'
+import { samePath } from '../lib/workspace.js'
 
 const TITLE_REPLY = '{"title":"栗子账本第一版方案","summary":"设计栗子账本的账目表结构与账单导入流程。"}'
 
@@ -486,6 +487,7 @@ test('新式 home 会话：首轮前写入的产物与标题目录指向同一�
 
   const area = await readArea(store, root, { sessionId: id, maxChars: 4000 })
   assert.equal(area.directory, titleDir, '工具展示索引里的标题目录路径')
+  assert.ok(samePath(area.homeDirectory, home), '读取结果同时暴露真实物理 home')
   assert.deepEqual(area.files, ['first-turn.md', 'second-turn.md'])
   assert.ok(area.content.includes('第一轮产物'))
   assert.ok(!area.content.includes('SECRET'), '只读一层，不递归 nested')
@@ -497,13 +499,17 @@ test('新式 home 会话：首轮前写入的产物与标题目录指向同一�
   assert.equal(byName.directory, titleDir)
   assert.ok(byName.content.includes('通过标题目录写入'))
 
-  // 隐藏 home 目录不能成为读取目标；不能借链接读取任意其他目录。
+  // 隐藏目录本身/嵌套目录仍拒绝；但受管 home 可直接读取（搜索、sessionId、home 路径结果一致）。
   await assert.rejects(readArea(store, root, { directory: join(root, '.smart-workspace') }), /隐藏工作目录/)
-  await assert.rejects(readArea(store, root, { directory: join(root, '.smart-workspace', 'homes', id) }), /直接子目录/)
+  const byHome = await readArea(store, root, { directory: home, maxChars: 4000 })
+  assert.ok(samePath(byHome.homeDirectory, home))
+  assert.deepEqual(byHome.files, ['first-turn.md', 'second-turn.md'])
+  await assert.rejects(readArea(store, root, { directory: join(home, 'nested') }), /嵌套子目录/)
   await assert.rejects(readArea(store, root, { directory: join(root, '..') }), /直接子目录/)
   const results = searchAreas(store, '栗子账本 家庭收支', { topK: 1, currentSessionId: id })
   assert.equal(results[0].sessionId, id)
   assert.equal(results[0].directory, titleDir)
+  assert.ok(samePath(results[0].homeDirectory, home))
 
   // 三轮标签与读取继续在 home/标题链接上工作，不重复建目录或改名。
   const end2 = h.pushTurn(session, 2, { user: '继续', assistant: '继续。' })
@@ -513,4 +519,57 @@ test('新式 home 会话：首轮前写入的产物与标题目录指向同一�
   assert.equal(calls.renames.length, 1)
   assert.equal(calls.cwd.length, 1)
   assert.equal(store.getSession(id).directory, titleDir)
+})
+
+test('旧状态回填 home：v0.2.5 的 active 记录补全物理 home，标题链接缺失时搜索与读取仍一致', async (t) => {
+  const h = await makeHarness(t)
+  const { root, store, calls } = h
+  const id = '1388bf86-legacy'
+  const home = await ensureSessionHome(root, id)
+  const titleDir = join(root, '股市速览单页PPT生成')
+  await writeFile(join(home, 'page-01.svg'), '<svg>第一页</svg>', 'utf8')
+  await mkdir(join(home, 'renders'))
+  await writeFile(join(home, 'renders', 'secret.svg'), 'SECRET', 'utf8')
+  await store.trackSession({ id, workspaceId: 'ws-1', createdAt: Date.parse('2026-12-25T13:14:50Z') })
+  // 模拟旧版 state：有标题目录与 home 实体，但记录里没有 home 字段，根下链接也不存在。
+  store.updateSessionTitle(id, {
+    title: '股市速览单页PPT生成', summary: '生成股市速览单页 PPT。', dirName: '股市速览单页PPT生成', directory: titleDir, titleSource: 'llm',
+  })
+  store.addSessionTags(id, ['股市速览', '单页PPT'], 3)
+  store.setSessionActive(id)
+  assert.equal(store.getSession(id).home, '')
+  assert.equal(store.getWorkspace('ws-1').sessions[id].homeDirectory, titleDir, '未回填前索引只有标题目录')
+
+  const repaired = await h.service.backfillSessionHomes()
+  assert.equal(repaired, 1)
+  assert.ok(samePath(store.getSession(id).home, home))
+  assert.ok(samePath(store.getWorkspace('ws-1').sessions[id].homeDirectory, home))
+  assert.equal(await h.service.backfillSessionHomes(), 0, '回填幂等，不重复写盘')
+  assert.equal(calls.cwd.length, 0, '回填只修元数据，不触碰会话 cwd')
+
+  const results = searchAreas(store, '股市速览 单页PPT', { topK: 4 })
+  assert.equal(results[0].sessionId, id)
+  assert.ok(samePath(results[0].directory, titleDir))
+  assert.ok(samePath(results[0].homeDirectory, home), '索引现在同时给出真实物理 home')
+
+  // 根下标题链接尚未建立：按 sessionId、标题名或索引里的标题目录读取，都应自动回退到 home。
+  const bySession = await readArea(store, root, { sessionId: id, maxChars: 4000 })
+  assert.deepEqual(bySession.files, ['page-01.svg'])
+  assert.ok(bySession.content.includes('第一页'))
+  assert.ok(!bySession.content.includes('SECRET'))
+  assert.ok(samePath(bySession.homeDirectory, home))
+  const byTitle = await readArea(store, root, { directory: titleDir, maxChars: 4000 })
+  assert.deepEqual(byTitle.files, ['page-01.svg'])
+  assert.ok(samePath(byTitle.homeDirectory, home))
+  const byHome = await readArea(store, root, { directory: home, maxChars: 4000 })
+  assert.deepEqual(byHome.files, ['page-01.svg'])
+
+  // 链接恢复后，按 sessionId/标题读取展示标题目录，同时保留真实 home 字段。
+  await ensureSessionHome(root, id)
+  const { linkTitleDirectory } = await import('../lib/session-home.js')
+  await linkTitleDirectory(root, id, titleDir)
+  const linked = await readArea(store, root, { sessionId: id, maxChars: 4000 })
+  assert.ok(samePath(linked.directory, titleDir))
+  assert.ok(samePath(linked.homeDirectory, home))
+  assert.deepEqual(linked.files, ['page-01.svg'])
 })

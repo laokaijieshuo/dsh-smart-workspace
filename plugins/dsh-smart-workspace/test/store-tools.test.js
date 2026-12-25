@@ -269,6 +269,141 @@ test('resolveAreaDirectory：只允许直接子目录，阻止根目录/嵌套�
   }
 })
 
+test('homes 可读：搜索同时给出标题目录与实际 home；sessionId / home 路径可读，链接缺失自动回退，越界仍拒绝', async (t) => {
+  const base = await tempDir(t)
+  const root = join(base, 'root')
+  const outside = join(base, 'outside')
+  const homes = join(root, '.smart-workspace', 'homes')
+  const homeLinked = join(homes, 's-linked')
+  const homeMissing = join(homes, 's-missing')
+  const homeEvil = join(homes, 's-evil')
+  const titleLinked = join(root, '股市速览单页PPT生成')
+  const titleMissing = join(root, '家庭账本方案')
+  await mkdir(join(homeLinked, 'renders'), { recursive: true })
+  await mkdir(homeMissing, { recursive: true })
+  await mkdir(outside, { recursive: true })
+  await writeFile(join(homeLinked, 'page-01.svg'), '<svg>股市速览第一页</svg>', 'utf8')
+  await writeFile(join(homeLinked, 'spec.md'), '单页 PPT 大纲', 'utf8')
+  await writeFile(join(homeLinked, 'renders', 'secret.svg'), 'SECRET_NESTED', 'utf8')
+  await writeFile(join(outside, 'outside.md'), 'OUTSIDE_SECRET', 'utf8')
+  await writeFile(join(homeMissing, 'ledger.md'), '# 家庭账本\n第一层记录', 'utf8')
+
+  let linked = true
+  try { await symlink(homeLinked, titleLinked, 'junction') } catch { linked = false }
+  const store = createStore(join(base, 'state.json'))
+  await store.load()
+  await store.trackSession({ id: 's-linked', workspaceId: 'ws1', home: homeLinked })
+  await store.trackSession({ id: 's-missing', workspaceId: 'ws1', home: homeMissing })
+  store.updateSessionTitle('s-linked', {
+    title: '股市速览单页PPT生成', summary: '生成股市速览单页 PPT。', dirName: '股市速览单页PPT生成', directory: titleLinked, titleSource: 'llm',
+  })
+  store.addSessionTags('s-linked', ['股市速览', '单页PPT'], 3)
+  store.setSessionActive('s-linked')
+  store.updateSessionTitle('s-missing', {
+    title: '家庭账本方案', summary: '设计家庭账本。', dirName: '家庭账本方案', directory: titleMissing, titleSource: 'llm',
+  })
+  store.addSessionTags('s-missing', ['家庭账本', '收支记录'], 3)
+  store.setSessionActive('s-missing')
+
+  // 索引/状态都持久化了真实物理 home。
+  assert.equal(store.getSession('s-linked').home, homeLinked)
+  assert.equal(store.getWorkspace('ws1').sessions['s-linked'].homeDirectory, homeLinked)
+  const found = searchAreas(store, '股市速览 单页PPT', { topK: 3 })
+  assert.equal(found[0].sessionId, 's-linked')
+  assert.ok(samePath(found[0].directory, titleLinked))
+  assert.ok(samePath(found[0].homeDirectory, homeLinked))
+  assert.equal(found[0].available, true)
+  const old = searchAreas(store, '家庭账本 收支记录', { topK: 3 })
+  assert.equal(old[0].sessionId, 's-missing')
+  assert.ok(samePath(old[0].homeDirectory, homeMissing))
+  assert.ok(samePath(store.getWorkspace('ws1').sessions['s-linked'].home, homeLinked), '聚合索引也保留 home')
+
+  // 旧版遗留：既无受管 home、根下标题目录也不存在。搜索仍可召回，但必须明确标记为不可读，界面不再给「读取首层」。
+  const ghostDir = join(root, '旧版失效目录')
+  await store.trackSession({ id: 's-ghost', workspaceId: 'ws1' })
+  store.updateSessionTitle('s-ghost', {
+    title: '旧版失效目录', summary: '旧版本遗留的失效条目。', dirName: '旧版失效目录', directory: ghostDir, titleSource: 'llm',
+  })
+  store.setSessionActive('s-ghost')
+  store.addSessionTags('s-ghost', ['失效目录'], 3)
+  const ghost = searchAreas(store, '失效目录', { topK: 8 })
+  assert.equal(ghost[0].sessionId, 's-ghost')
+  assert.equal(ghost[0].available, false)
+
+  // 根下标题链接存在：按 sessionId、标题目录、home 绝对路径、两种相对写法都读到同一物理目录。
+  if (linked) {
+    const bySession = await readArea(store, root, { sessionId: 's-linked', maxChars: 4000 })
+    assert.ok(samePath(bySession.directory, titleLinked))
+    assert.ok(samePath(bySession.homeDirectory, homeLinked))
+    assert.deepEqual(bySession.files, ['page-01.svg', 'spec.md'])
+    assert.ok(bySession.content.includes('股市速览第一页'))
+    assert.ok(!bySession.content.includes('SECRET_NESTED'), '只读一层，不进 renders')
+    const byTitle = await readArea(store, root, { directory: titleLinked, maxChars: 4000 })
+    assert.deepEqual(byTitle.files, ['page-01.svg', 'spec.md'])
+    assert.ok(samePath(byTitle.homeDirectory, homeLinked))
+    const byAbs = await readArea(store, root, { directory: homeLinked, maxChars: 4000 })
+    assert.deepEqual(byAbs.files, ['page-01.svg', 'spec.md'])
+    assert.ok(samePath(byAbs.homeDirectory, homeLinked))
+    const byAlias = await readArea(store, root, { directory: '.smart-workspace/homes/s-linked', maxChars: 4000 })
+    assert.deepEqual(byAlias.files, ['page-01.svg', 'spec.md'])
+    const byShort = await readArea(store, root, { directory: 'homes/s-linked', maxChars: 4000 })
+    assert.deepEqual(byShort.files, ['page-01.svg', 'spec.md'])
+    const parsedDirect = await resolveAreaDirectory(root, '.smart-workspace/homes/s-linked')
+    assert.ok(samePath(parsedDirect.homeDirectory, homeLinked))
+    assert.equal(parsedDirect.isHome, true)
+  }
+
+  // 根下标题链接缺失：按 sessionId 或索引里的标题目录读取都要回退到 home，而不是报「目录不存在」。
+  const fallbackBySession = await readArea(store, root, { sessionId: 's-missing', maxChars: 4000 })
+  assert.deepEqual(fallbackBySession.files, ['ledger.md'])
+  assert.ok(fallbackBySession.content.includes('第一层记录'))
+  assert.ok(samePath(fallbackBySession.homeDirectory, homeMissing))
+  const fallbackByTitle = await readArea(store, root, { directory: titleMissing, maxChars: 4000 })
+  assert.deepEqual(fallbackByTitle.files, ['ledger.md'])
+  assert.ok(samePath(fallbackByTitle.homeDirectory, homeMissing))
+  assert.ok(samePath(fallbackByTitle.directory, homeMissing), '链接不存在时展示真实可读的 home 路径')
+
+  // 安全边界：隐藏目录本身、homes 根、home 嵌套目录仍拒绝；home 下的外链也不能越界。
+  await assert.rejects(readArea(store, root, { directory: '.smart-workspace' }), /隐藏工作目录/)
+  await assert.rejects(readArea(store, root, { directory: '.smart-workspace/homes' }), /homes 根目录/)
+  await assert.rejects(readArea(store, root, { directory: 'homes/s-linked/renders' }), /嵌套子目录/)
+  await assert.rejects(readArea(store, root, { directory: join(homeLinked, 'renders') }), /嵌套子目录/)
+  let evil = true
+  try { await symlink(outside, homeEvil, 'junction') } catch { evil = false }
+  if (evil) {
+    await assert.rejects(readArea(store, root, { directory: homeEvil }), /受管会话目录|链接不能/)
+    assert.equal(await stat(homeEvil).then(() => true, () => false), true)
+  }
+  await assert.rejects(readArea(store, root, { directory: outside }), /直接子目录|受管会话目录/)
+
+  // 工具层：搜索文本同时展示两类目录；read 支持 home 绝对路径并返回 homeDirectory。
+  const [searchTool, readTool] = defineSmartWorkspaceTools({ store, getRuntime: () => ({ root, config: { maxReadChars: 4000 } }) })
+  const search = await searchTool.execute({ query: '股市速览 单页PPT', topK: 3 }, { agent: { id: 's-missing' } })
+  const searchText = searchTool.output.render({}, search)[0].text
+  assert.ok(search.results[0].homeDirectory)
+  assert.match(searchText, /实际目录：/)
+  if (linked) assert.match(searchText, /标题目录：/)
+  const ghostResult = await searchTool.execute({ query: '失效目录', topK: 8 }, {})
+  assert.equal(ghostResult.results[0].available, false)
+  assert.match(searchTool.output.render({}, ghostResult)[0].text, /旧版遗留条目，无法读取/)
+  const readHome = await readTool.execute({ directory: homeLinked, maxChars: 4000 }, {})
+  assert.equal(readHome.ok, true)
+  assert.deepEqual(readHome.files, ['page-01.svg', 'spec.md'])
+  assert.ok(samePath(readHome.homeDirectory, homeLinked))
+  const readHomeText = readTool.output.render({}, readHome)[0].text
+  assert.ok(readHomeText.includes(`目录：${homeLinked}`), '直接按 home 路径读取时展示真实物理目录')
+  if (linked) {
+    const readLinked = await readTool.execute({ sessionId: 's-linked', maxChars: 4000 }, {})
+    const readLinkedText = readTool.output.render({}, readLinked)[0].text
+    assert.ok(readLinkedText.includes(`目录：${titleLinked}`), '按 sessionId 读取时展示标题目录')
+    assert.ok(readLinkedText.includes(`实际目录：${homeLinked}`), '同时展示真实 home，便于核对')
+  }
+  const readFallback = await readTool.execute({ sessionId: 's-missing', maxChars: 4000 }, {})
+  assert.equal(readFallback.ok, true)
+  assert.deepEqual(readFallback.files, ['ledger.md'])
+  assert.ok(samePath(readFallback.homeDirectory, homeMissing))
+})
+
 test('defineSmartWorkspaceTools：schema、execute、render、字符预算与失败返回', async (t) => {
   const base = await tempDir(t)
   const root = join(base, 'root')

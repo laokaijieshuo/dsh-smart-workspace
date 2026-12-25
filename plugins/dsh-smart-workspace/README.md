@@ -1,6 +1,6 @@
 # dsh-smart-workspace（智能工作区）
 
-> DeepSeek Harness 原生插件 · v0.2.5
+> DeepSeek Harness 原生插件 · v0.2.6
 >
 > 首轮自动生成摘要标题与同名目录并切换工作目录；每 N 轮提炼 1–2 个特征词条；以本地 384 维哈希向量索引按需查阅其他工作区，只读取目标目录第一层文本。
 
@@ -14,15 +14,15 @@
 - **每 N 轮词条**：默认每 3 个完整用户轮次提炼 1–2 个短词条，与标题、摘要、目录、模型、会话 ID 一起存入后端并即时重建本地索引。`tagInterval=0` 关闭。
 - **本地向量索引**：零依赖、离线、确定性 `hash-ngram-v1`（384 维，中文单字/二元/三元组，英文词与字符三元组，带符号特征哈希 + L2 归一化）。**它是词法/词形相似度模型，不是神经网络语义嵌入**，无需下载权重也不联网。
 - **按需读取**：
-  - `smart_workspace_search({ query, topK? })`：只查本地索引、不读文件，`topK` 1–8，默认 4；
-  - `smart_workspace_read({ directory?, sessionId?, maxChars? })`：只读目标**直接子目录**（含指向受管 home 的标题链接）的**第一层**文本文件，不递归，拒绝隐藏工作目录、`..` 与任意其他链接越界；隐藏项、二进制文件和 >256 KB 单文件跳过；按字符预算截断（默认 4000，上限 16000）。
+  - `smart_workspace_search({ query, topK? })`：只查本地索引、不读文件，`topK` 1–8，默认 4；每条结果同时返回**标题目录** `directory`（根下入口）与**实际目录** `homeDirectory`（`.smart-workspace/homes/<sessionId>` 物理目录）。
+  - `smart_workspace_read({ directory?, sessionId?, maxChars? })`：可传 `sessionId`、搜索结果的 `directory` 或 `homeDirectory`（也支持 `homes/<sessionId>` / `.smart-workspace/homes/<sessionId>`），以及根下普通直接子目录；只读目标目录**第一层**文本文件，不递归。标题链接缺失时自动回退到该会话的受管 home，不再出现「搜得到标题、读不到文件」。隐藏目录本身、`homes` 根、home 嵌套子目录、`..` 与任意链接越界均拒绝；隐藏项、二进制文件和 >256 KB 单文件跳过；按字符预算截断（默认 4000，上限 16000）。
 - **原生配置卡片**：位于 DSH 插件详情「包含的组件 → smart-workspace」原生槽位；显示状态、开关默认工作区、编辑参数即时保存、实时检索、读取首层文件预览、最近沉淀会话。采用 Apple Liquid Glass 视觉语言：空气感 mesh 背景、毛玻璃标题栏、白色内容卡、墨色胶囊主按钮与系统字体，支持窄屏自适应与减少动态效果偏好。
 - **原生配置表单**：所有字段 Schemastery `volatile`，原生表单或本插件卡片保存后即时生效。
 - **隐私**：对话片段仅在标题/摘要和每 N 轮词条时发送给你选择的模型；向量化、检索与文件读取全部本地完成。
 
 ## 安装
 
-从仓库的 `dist/dsh-smart-workspace-0.2.5.tgz` 安装，或在本目录执行 `npm pack` 后安装生成的 tgz：
+从仓库的 `dist/dsh-smart-workspace-0.2.6.tgz` 安装，或在本目录执行 `npm pack` 后安装生成的 tgz：
 
 1. 在 DSH 的「插件」页安装本地插件包，或通过宿主插件管理器 `install_bundle({ target: '<tgz 绝对路径>' })`；
 2. 重载/重启宿主使新模块生效；
@@ -47,12 +47,14 @@
 
 - 在智能工作区里正常工作即可；无需手动建子目录或改标题。
 - 需要参考别的专题时，直接向模型描述要找什么；系统提示会引导它先按向量索引筛选候选目录，再只读取最相关的一两个目录的第一层文件。
+- 如果模型要核对路径：搜索结果会同时列出「标题目录」与「实际目录」；把 `sessionId`、`directory` 或 `homeDirectory` 任一传给 `smart_workspace_read` 都可以，三者最终读取同一个物理目录。
 - 如果根目录同时也是你的源码仓库，新的标题目录链接会出现在仓库根目录；建议为插件数据单独设置根目录，或自行忽略/归档这些链接。`.smart-workspace/` 是运行时隐藏目录，不要提交到 Git。
 - 首轮后若 agent 已被宿主释放，切换 cwd 可能失败并保留 `pending`；下一轮会先补切 cwd 再继续词条，标题与 home 不会丢失。
 
 ## 已知限制
 
 - 哈希向量模型不做神经网络语义理解；同义改写召回有限。维度与接口已在 `lib/vector.js` 隔离，可替换为本地小模型并重建索引。
+- 0.2.6 启动时会为旧状态中已有受管 home 的历史 active 会话回填 `home` 字段，并补齐索引的 `homeDirectory`；已有会话无需重建。历史标题目录若曾指向空壳，实际产物仍在其真实位置，需以搜索结果给出的 `实际目录` 为准。
 - DSH 的 `header.cwd` 创建后不可变；直接读取该字段的底层工具看到的是 `.smart-workspace/homes/<sessionId>`，根目录标题链接与 `workingDirectory` 指向同一物理目录。个别直接展示 `header.cwd` 的第三方界面可能显示 home 路径。
 - 标题目录是目录链接（Windows junction / 其他平台目录 symlink）；不支持链接的同步或压缩工具可能不会跟随。
 - 默认工作区与工作区成员策略在运行时包装 DSH 客户端/注册表内部接口，已在当前 DSH 桌面预览版验证；宿主升级后若内部 API 变化需复验。
@@ -62,7 +64,7 @@
 ## 开发
 
 ```bash
-npm test        # 46 项 node:test 单元测试
+npm test        # 48 项 node:test 单元测试
 npm run check   # node --check index.js && node --check client.js
 npm pack
 ```

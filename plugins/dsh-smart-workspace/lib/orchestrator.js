@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { generateText, resolveRoute } from './llm.js'
 import { chooseUniqueName, cleanTitle, FALLBACK_DIR_NAME, sanitizeDirName } from './naming.js'
 import { parseTags, parseTitle, TAGS_SYSTEM, TITLE_SYSTEM, buildTagsPrompt, buildTitlePrompt } from './prompts.js'
-import { homeExists, isManagedCwd, linkTitleDirectory } from './session-home.js'
+import { homeExists, homeForSession, isManagedCwd, linkTitleDirectory } from './session-home.js'
 import {
   dialogueToText, extractDialogue, humanMessages, recentMessages, recentTurns,
 } from './transcript.js'
@@ -59,6 +59,23 @@ export class SmartWorkspaceService {
   /** 等待当前已入队的会话任务全部完成（测试/关停前使用）。 */
   async flush() {
     await Promise.allSettled([...this.queue.values()])
+  }
+
+  /**
+   * 为旧状态补录物理 home（v0.2.5 及以前的 active 记录没有 home 字段）。
+   * 只回填确实存在受管 home 目录的会话；普通根目录会话保持不变。可重复调用。
+   */
+  async backfillSessionHomes() {
+    const runtime = this.getRuntime()
+    if (!runtime?.root) return 0
+    let changed = 0
+    for (const session of this.store.listSessions()) {
+      if (session.home) continue
+      if (!(await homeExists(runtime.root, session.id))) continue
+      if (this.store.setSessionHome(session.id, homeForSession(runtime.root, session.id))) changed += 1
+    }
+    if (changed > 0) await this.store.flush()
+    return changed
   }
 
   /**
@@ -136,8 +153,9 @@ export class SmartWorkspaceService {
       // 第一轮完成后才进入状态：空草稿不会留下 pending 记录。
       const initialEvents = await session.readEvents()
       if (this.isIgnored(session, initialEvents) || !this.isInRoot(session)) return
+      const home = await homeExists(runtime.root, id) ? homeForSession(runtime.root, id) : ''
       entry = await this.store.trackSession({
-        id, workspaceId: runtime.workspaceId, createdAt: session.header.createdAt,
+        id, workspaceId: runtime.workspaceId, createdAt: session.header.createdAt, home,
       })
     }
     if (!entry) return
@@ -209,6 +227,7 @@ export class SmartWorkspaceService {
         }
         this.store.updateSessionTitle(id, {
           title, summary, dirName, directory, titleSource,
+          home: await homeExists(root, id) ? homeForSession(root, id) : '',
         })
 
         // 原生会话标题改为生成结果（user source，可被后续手动改名覆盖）。
@@ -327,6 +346,7 @@ export class SmartWorkspaceService {
         .slice(0, 8)
         .map((s) => ({
           id: s.id, title: s.title, summary: s.summary, directory: s.directory,
+          homeDirectory: s.home || s.directory,
           model: s.modelKey, tags: (s.tags ?? []).map((t) => t.text).slice(-8),
           titleSource: s.titleSource, updatedAt: s.updatedAt,
         })),

@@ -78,6 +78,7 @@ function normalizeState(input) {
       summary: asString(raw.summary),
       dirName: asString(raw.dirName),
       directory: asString(raw.directory),
+      home: asString(raw.home),
       titleSource: asString(raw.titleSource, ''),
       tags: tags.slice(-MAX_TAGS_PER_SESSION),
       createdAt: asString(raw.createdAt),
@@ -173,6 +174,8 @@ export class SmartWorkspaceStore {
         summary: session.summary,
         dirName: session.dirName,
         directory: session.directory,
+        home: session.home,
+        homeDirectory: session.home || session.directory,
         modelKey: session.modelKey,
         tags: tagTexts,
         createdAt: session.createdAt,
@@ -252,7 +255,7 @@ export class SmartWorkspaceStore {
    * 标记一个刚创建、位于智能工作区根目录的对话为待处理。
    * 已存在（例如插件重载后再次收到 session/created）时不覆盖。
    */
-  async trackSession({ id, workspaceId, createdAt, provider, model }) {
+  async trackSession({ id, workspaceId, createdAt, provider, model, home }) {
     if (!id || this.state.sessions[id]) return this.state.sessions[id]
     const at = new Date(asNumber(createdAt, Date.now())).toISOString()
     const session = {
@@ -266,6 +269,7 @@ export class SmartWorkspaceStore {
       summary: '',
       dirName: '',
       directory: '',
+      home: home || '',
       titleSource: '',
       tags: [],
       createdAt: at,
@@ -284,13 +288,14 @@ export class SmartWorkspaceStore {
   /**
    * 记录首轮标题结果。只更新元数据；目录创建与 cwd 切换由宿主完成后再 setSessionActive。
    */
-  updateSessionTitle(id, { title, summary, dirName, directory, titleSource, modelKey }) {
+  updateSessionTitle(id, { title, summary, dirName, directory, home, titleSource, modelKey }) {
     const session = this.state.sessions[id]
     if (!session) return undefined
     if (title) session.title = title
     if (summary) session.summary = summary
     if (dirName) session.dirName = dirName
     if (directory) session.directory = directory
+    if (home) session.home = home
     if (titleSource) session.titleSource = titleSource
     if (modelKey) session.modelKey = modelKey
     session.titledAt = nowIso()
@@ -300,6 +305,21 @@ export class SmartWorkspaceStore {
     this.rebuildIndexes()
     this.scheduleSave()
     return session
+  }
+
+  /**
+   * 记录/回填会话的物理 home（root/.smart-workspace/homes/<sessionId>）。
+   * 只修正目录元数据，不更新 updatedAt，避免旧会话被重新顶到“最近会话”前面。
+   * @returns {boolean} 是否发生变化
+   */
+  setSessionHome(id, home) {
+    const session = this.state.sessions[id]
+    if (!session || !home || session.home === home) return false
+    session.home = home
+    this.touch()
+    this.rebuildIndexes()
+    this.scheduleSave()
+    return true
   }
 
   setSessionModel(id, { provider, model }) {

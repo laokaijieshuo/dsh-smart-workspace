@@ -2,6 +2,35 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.6] — 2026-12-25
+
+修复「搜索能命中历史会话，但读取其真实产物目录被拒 / 索引没有反映 homes 实际位置」的问题。
+
+### 问题
+
+- 0.2.5 的 `state.json` 只在 `directory` 保存根下标题目录（链接），没有持久化物理 home；索引聚合也只带 `directory`。
+- `smart_workspace_read` 只允许智能工作区根目录的直接子目录，读取 `.smart-workspace/homes/<sessionId>` 会被拒绝。标题链接缺失或旧状态不一致时，搜索结果与实际可读位置对不上。
+
+### 修复
+
+- `lib/store.js`：会话记录和 `workspaces[].sessions[]` 索引新增 `home` / `homeDirectory`；新增 `setSessionHome`（写盘并重建索引，但不改 `updatedAt`，不会把历史会话顶到最近列表）；`trackSession` 与 `updateSessionTitle` 持久化 `home`。
+- `lib/orchestrator.js`：新增幂等的 `backfillSessionHomes()`，启动/配置热更新时为旧状态中已有受管 home 的历史会话回填真实物理路径；`getStatus().recentSessions` 同时暴露 `homeDirectory`。
+- `lib/tools.js`：`smart_workspace_search` 每条结果新增 `homeDirectory`，文本渲染分别显示「标题目录」与「实际目录」；`smart_workspace_read` 支持 `sessionId`、`homeDirectory`、`directory`、`homes/<sessionId>`、`.smart-workspace/homes/<sessionId>` 五种定位方式，并只允许受管 home 本身（不读其嵌套子目录）。标题链接不存在时自动回退到该会话的受管 home；仍拒绝隐藏目录本身、`homes` 根、嵌套目录、`..` 和指向受管范围之外的链接。
+- `client.js`：检索结果、首层读取预览和最近会话同时展示标题目录与实际目录（二者一致时只展示一次），并更新说明文字。
+- `index.js`：启动和配置热更新时调用 `backfillSessionHomes()`，旧版状态无需手工重建。
+
+### 测试
+
+- `test/orchestrator.test.js`：旧状态 active 会话回填 home（幂等、不改 cwd）、搜索结果同时含标题目录/home、链接缺失时按 `sessionId` 或标题回退读取；覆盖仅第一层可读。
+- `test/store-tools.test.js`：新增「homes 可读」回归：搜索返回两类目录；按 `sessionId` / 标题 / home 绝对路径 / 两种相对写法读取同一物理目录；标题链接缺失自动回退；拒绝隐藏根、`homes` 根、嵌套目录、普通越界目录与指向外部的 junction；工具渲染与 `homeDirectory` 输出校验。
+- `npm test`：**48 / 48 通过**（6 个测试文件）。
+
+### 验证
+
+- 隔离 0.2.6 真实宿主端到端 **18 / 18** 通过：真实模型生成标题/摘要；写入首层与嵌套哨兵文件后移除根标题链接，检索仍返回标题目录、实际 `homeDirectory` 与 `available=true`，按 `sessionId`、实际 home、旧标题路径均只读回首层文件；原生配置卡片显示两条路径并成功读取预览。
+- 重启自动回填验证通过（日志「已回填 1 个历史会话的物理 home 路径」）；真实 `state.json` 副本上核对旧状态回填，不伪造不可读路径、不移动文件。
+- 文档截图更新为 0.2.6 的 Apple Liquid Glass 卡片与真实目录读取预览；发布记录见 STATUS.md 与仓库 README。
+
 ## [0.2.5] — 2026-12-25
 
 修复新建对话页空白草稿被另铸会话 ID 的问题，完成 0.2.5 真实宿主回归与发布。
