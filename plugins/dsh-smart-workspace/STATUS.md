@@ -41,7 +41,10 @@
 ### 构建与发布记录（0.2.7）
 
 - 安装包：`dist/dsh-smart-workspace-0.2.7.tgz`，24 个文件（不含测试与 `node_modules`），**75,502 字节**；SHA-256 `d98beed42ca0bc00d3e00be7c4306460a0904503aacb6bd59a235e61b8872c58`（`dist/SHA256SUMS` 已更新并校验）。
-- 发布：GitHub Release [v0.2.7](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.7)；提交、标签、资产下载复核与桌面安装记录在发布后补记于仓库主分支。
+- Git：发布提交 `dd9df6f9cf933f1ca7c616872b2f000e5c750be5`（`fix: validate workspace entries and open them in file manager (v0.2.7)`）；附注标签 `v0.2.7`；`main` 与标签均已推送到 `origin`。
+- GitHub Release：[v0.2.7](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.7)，release id `497388335`，发布时间 `2026-12-25T14:11:08Z`，非草稿、非预发布。资产：`dsh-smart-workspace-0.2.7.tgz`（asset id `940962495`、75,502 字节）与 `SHA256SUMS`（asset id `940962856`、101 字节），状态均为 `uploaded`。
+- 发布后复核：从 Release 实际下载两件资产到 `.research/release-download-027/`；下载包为 75,502 字节、SHA-256 `d98beed42ca0bc00d3e00be7c4306460a0904503aacb6bd59a235e61b8872c58`，与下载的 `SHA256SUMS` 一致；包内 `package.json` 为 `0.2.7`，24 个文件，含 `lib/reveal.js` 的 `resolveEntryDisplay` 与 `lib/tools.js` 的 `enrichSearchResults`。
+- 桌面安装：通过 `plugin_manager.install_bundle` 安装本发布包到 `desktop` profile，返回 `changed=true`、`application="applied"`、`version="0.2.7"`；`~/.dsh/profiles/desktop/package.json` 的依赖已指向 `file:D:/智能工作区/dist/dsh-smart-workspace-0.2.7.tgz`，`node_modules/dsh-smart-workspace/package.json` 版本为 `0.2.7` 且含 0.2.7 新函数。DSH 日志记录 `Plugin enable dsh-smart-workspace: applied` 与 `plugins-changed`，随后 `include:smart-workspace` 处于 `active`；未触碰真实根目录中的用户产物。
 
 ## v0.2.6 修复验收
 
