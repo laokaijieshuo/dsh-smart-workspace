@@ -1,8 +1,24 @@
-# 验收状态 · v0.2.9
+# 验收状态 · v0.2.10
 
 最后更新：2026-12-25（Asia/Shanghai）
 
-**结论：0.2.9 仅将许可证由 MIT 收紧为 AGPL-3.0-only，代码逻辑与功能未变。** 0.2.8 聚焦模型 Token 消耗与本地检索性能，不改功能语义、不改状态结构、不放宽读取边界。标题提示输入 8320 → 1956 字（约 −76.5%）、词条提示 8149 → 2992 字（约 −63.3%），输出上限与超时同步收紧；检索向量与会话/工作区聚合向量均复用缓存，文件系统可读性检查移到 topK 补全阶段。61 / 61 单元测试通过；同机合成基准 150 会话纯排序 12.26ms → 0.27ms，检索 + top4 入口校验约 1.24ms。0.2.7 的 25 / 25 真实宿主回归与更早记录保留在下方。
+**结论：0.2.10 新增侧栏快捷图标、原生组合包配置区与设置面板入口，后端零改动、功能语义不变。** 点击侧栏底部星芒图标，通过 DSH 官方 `pluginNavigation.openBundle` 打开本插件详情并滚动到完整配置卡片；「设置」面板也新增了带图标的「智能工作区」入口。61 / 61 单元测试保持通过，隔离 0.2.10 真实宿主 UI 验证通过。0.2.9 及更早的验收与发布记录保留在下方。
+
+## v0.2.10 侧栏快捷入口验收
+
+### 改动
+
+- `client.js`：注册原生 `sidebar.footer.action`（id `dsh-smart-workspace`，星芒图标，位于账号菜单上方）；注册 `plugins.bundle.config`（key `dsh-smart-workspace`）显示组合包级配置卡片；保留 `plugins.row.config`；注册 `settings.section` + `settings.section.icon`（id `dsh-smart-workspace`，标签「智能工作区」）。
+- 快捷图标调用官方 `pluginNavigation.openBundle(PACKAGE)`，随后由 `scrollToBundleConfig` 等待 `.sw-bundle-config` 出现并 `scrollIntoView({block:'start'})`；未占用 `settings.notice`、`settings.launcher` 等 single 槽，不覆盖或依赖其它插件 DOM。
+- `lib/`、`index.js`、`package.json` 依赖与运行时配置均未改；仅 `package.json` 版本 0.2.9 → 0.2.10。
+
+### 真实宿主验证（隔离 profile `smarte2e030`，端口 17925，0.2.10 包）
+
+- 展开侧栏：`.sw-sidebtn` 可见（34×34，位于 [14,908]），点击后进入插件详情，`.sw-card` 可见，顶部 y≈14，宽 960，无横向溢出；控制台无插件告警。
+- 原生设置面板：账号菜单 →「设置」侧栏出现带星芒图标的「智能工作区」；点击后卡片在 564px 宽的内容区完整渲染，`scrollWidth == clientWidth`。
+- 组合包详情页：1 张卡片（`sw-bundle-config` 1）；点击组件行进入行页：1 张卡片（`sw-bundle-config` 0），无重复。
+- 1000px 窄窗：折叠侧栏图标可见（34×34，位于 [10.5,806]）；点击后卡片宽 864、顶部 y≈14，无横向溢出。
+- `npm test`：61 / 61；`node --check client.js` 通过。后端未改，0.2.7 的 25 / 25 真实宿主功能回归继续有效。
 
 ## v0.2.9 许可证变更
 

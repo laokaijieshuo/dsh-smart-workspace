@@ -2,6 +2,20 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.10] — 2026-12-25
+
+新增侧栏快捷入口与原生设置页，不改模型流程、状态结构、工具 schema 与读取范围；后端零改动。
+
+- **侧边栏快捷图标**：在 DSH 原生 `sidebar.footer.action` 槽位注册一个智能工作区图标（与插件卡片同一枚墨色星芒），位于左侧栏底部、账号菜单上方；侧栏收起为图标栏时同样可见。点击调用官方 `pluginNavigation.openBundle('dsh-smart-workspace')` 打开插件详情，并把视图滚动到原生组合包配置卡片，一步进入设置。
+- **原生组合包配置区**：配置卡片新增 `plugins.bundle.config` 注册，直接显示在插件详情页（`plugins.row.config` 的组件行入口继续保留）。页面中只挂载一份卡片，不与组件行页或设置节重复。
+- **原生设置节**：注册 `settings.section` 与 `settings.section.icon`，在「设置」面板侧栏显示带星芒图标的「智能工作区」；打开后渲染同一张完整配置卡片，可在 564px 宽的内容区自适应阅读、滚动与操作。
+- **更稳的挂载**：不占用 `settings.notice` 等 single 槽位，不覆盖 DSH 或第三方插件的入口；仅通过官方 `pluginNavigation` 服务与原生插槽接入。`scrollToBundleConfig` 只负责落页后的定位（轮询等待卡片出现并调用 `scrollIntoView`），即使滚动未命中，配置页仍可正常使用。
+
+### 验证
+
+- `npm test`：**61 / 61**（7 个测试文件；后端未改）；`node --check plugins/dsh-smart-workspace/client.js` 通过。
+- 在全新隔离 0.2.10 宿主中实测：展开侧栏图标可见、点击后卡片落在视口内（顶部约 14px）；原生设置面板出现「智能工作区」并可打开卡片；组合包详情页与组件行页各只挂载 1 张卡片；1000px 窄窗图标可见且卡片无横向溢出（864px 宽）；浏览器控制台无插件告警。
+
 ## [0.2.9] — 2026-12-25
 
 许可证收紧，功能与代码逻辑不变。

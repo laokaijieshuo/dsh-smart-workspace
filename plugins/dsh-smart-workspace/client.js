@@ -16,6 +16,9 @@ window.__ModuleLoader__.load({
     const ROW_ID = 'smart-workspace'
     const API = '/smart-workspace'
     const WORKSPACE_TITLE = '智能工作区'
+    const SETTINGS_SECTION_ID = 'dsh-smart-workspace'
+    // 侧边栏快捷图标的落点：原生插件详情页里的组合包配置区（plugins.bundle.config）。
+    const BUNDLE_CONFIG_SELECTOR = '.sw-bundle-config'
 
     function errorText(error) {
       return error instanceof Error ? error.message : String(error)
@@ -203,6 +206,15 @@ window.__ModuleLoader__.load({
       const normalize = (value) => String(value || '').replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
       return Boolean(left && right && normalize(left) !== normalize(right))
     }
+
+    const SIDEBAR_CSS = `
+.sw-sidebtn{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:34px;height:34px;margin:4px 6px 0;padding:0;border:0;border-radius:10px;background:transparent;color:var(--dsw-alias-label-primary,#111114);cursor:pointer;transition:background-color .15s ease,transform .15s ease,color .15s ease;}
+.sw-sidebtn:hover{background-color:var(--dsw-alias-interactive-bg-hover,rgba(0,0,0,.05));}
+.sw-sidebtn:active{transform:scale(.94);}
+.sw-sidebtn:focus-visible{outline:2px solid var(--dsw-alias-label-primary,#111114);outline-offset:1px;}
+.sw-bundle-config{scroll-margin-top:14px;}
+@media(prefers-reduced-motion:reduce){.sw-sidebtn{transition-duration:.01ms;}}
+`
 
     const CSS = `
 .sw-card{
@@ -853,13 +865,76 @@ window.__ModuleLoader__.load({
         const form = ctx.configForms?.get?.(ROW_ID)
         const Card = buildCard(ctx, form)
 
-        // 1) 原生配置槽：插件详情页中本插件的配置卡片。
+        // 侧边栏快捷图标：调用官方 pluginNavigation 打开本插件的原生详情页，
+        // 页面里的组合包配置区（plugins.bundle.config）就是完整的设置卡片。
+        // 插件详情页顶部有一篇较长的说明文档，因此落页后把视图滚动到配置卡片。
+        function scrollToBundleConfig(attempt) {
+          const node = document.querySelector(BUNDLE_CONFIG_SELECTOR)
+          if (node && node.getClientRects().length > 0) {
+            node.scrollIntoView({ block: 'start' })
+            return
+          }
+          if ((attempt || 0) < 40) setTimeout(() => scrollToBundleConfig((attempt || 0) + 1), 80)
+        }
+
+        function SidebarSmartWorkspaceButton() {
+          const label = '打开智能工作区设置'
+          function openWorkspaceSettings() {
+            const navigation = ctx.get('pluginNavigation')
+            if (navigation && typeof navigation.openBundle === 'function') {
+              navigation.openBundle(PACKAGE)
+              scrollToBundleConfig(0)
+              return
+            }
+            console.warn('[dsh-smart-workspace] pluginNavigation 不可用，无法打开智能工作区设置。')
+          }
+          return h(React.Fragment, null,
+            h('style', null, SIDEBAR_CSS),
+            h('button', {
+              type: 'button', className: 'sw-sidebtn', title: label, 'aria-label': label,
+              onClick: openWorkspaceSettings,
+            }, h(Icon, { path: ICON.spark, size: 19 })),
+          )
+        }
+
+        function SmartWorkspaceSectionIcon(props) {
+          return h(Icon, { path: ICON.spark, size: (props && props.size) || 16 })
+        }
+
+        // 1) 原生配置槽 A：组合包详情页（plugins.bundle.config）直接显示设置卡片。
+        //    侧边栏快捷图标经 openBundle 打开的就是这一页，配置卡片在说明文档之后。
+        ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: PACKAGE,
+        }, function SmartWorkspaceBundleConfig() {
+          return h('div', { className: 'sw-bundle-config' }, h(Card))
+        })), 'dsh-smart-workspace: bundle config card')
+
+        // 2) 原生配置槽 B：组件行页面里的配置卡片（保留 0.2.9 起的入口）。
         ctx.effect(() => ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
           name: 'plugins.row.config',
           key: PACKAGE + '#' + ROW_ID,
         }, Card)), 'dsh-smart-workspace: config card')
 
-        // 2) 默认工作区策略：仅包装 uiWorkspace 实例上的 startSession，不改任何全局原型。
+        // 3) 原生设置节：让设置面板列出「智能工作区」。
+        ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+          name: 'settings.section',
+          id: SETTINGS_SECTION_ID,
+          order: 55,
+          label: () => WORKSPACE_TITLE,
+        }, Card)), 'dsh-smart-workspace: settings section')
+        ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: SETTINGS_SECTION_ID,
+        }, SmartWorkspaceSectionIcon)), 'dsh-smart-workspace: settings section icon')
+        ctx.effect(() => ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action',
+          id: PACKAGE,
+          order: 50,
+          label: () => '打开智能工作区设置',
+        }, SidebarSmartWorkspaceButton)), 'dsh-smart-workspace: sidebar shortcut')
+
+        // 4) 默认工作区策略：仅包装 uiWorkspace 实例上的 startSession，不改任何全局原型。
         const uiWorkspace = ctx.get('uiWorkspace')
         const MARK = Symbol.for('dsh-smart-workspace.start-session-wrapper')
         let restore = null
@@ -886,7 +961,7 @@ window.__ModuleLoader__.load({
         }
         ctx.effect(() => () => { if (typeof restore === 'function') restore() }, 'dsh-smart-workspace: default workspace policy')
 
-        // 3) 配置变化时刷新状态（用户可能用 DSH 原生配置表单，也可能用我们的卡片）。
+        // 4) 配置变化时刷新状态（用户可能用 DSH 原生配置表单，也可能用我们的卡片）。
         if (form) {
           let timer = null
           const unsubscribe = form.subscribe(() => {
@@ -896,7 +971,7 @@ window.__ModuleLoader__.load({
           ctx.effect(() => () => { if (timer) clearTimeout(timer); try { unsubscribe?.() } catch { /* ignore */ } }, 'dsh-smart-workspace: config sync')
         }
 
-        // 4) 先拉一次状态，默认开关和卡片共用。
+        // 5) 先拉一次状态，默认开关和卡片共用。
         void refreshStatus()
       },
     }

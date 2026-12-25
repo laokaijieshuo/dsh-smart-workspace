@@ -2,13 +2,13 @@
 
 > 面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai) 的原生插件：让工作区按对话主题自动生长——**首轮生成摘要标题、同名目录并切换工作目录；每 N 轮提炼特征词条；用本地向量索引按需查阅其他目录**。
 
-当前版本 **0.2.9**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题；0.2.7 严格校验根下标题入口并在缺失/冲突时安全回退真实 home，新增「在资源管理器中打开」「复制完整路径」。**0.2.8 聚焦模型 Token 使用与本地性能：标题只发送首条用户消息与末条助手回答，词条只取最近两轮，提示词/工具描述/结果文本更紧凑，输出上限与超时同步收紧；会话向量、工作区聚合向量均复用缓存，检索只做内存排序，目录可读性检查移到 topK 补全。功能语义、状态结构、读取范围保持不变。0.2.9 将许可证由 MIT 收紧为 AGPL-3.0-only，代码逻辑与功能不变。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
+当前版本 **0.2.10**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题；0.2.7 严格校验根下标题入口并在缺失/冲突时安全回退真实 home，新增「在资源管理器中打开」「复制完整路径」。0.2.8 聚焦模型 Token 使用与本地性能，0.2.9 将许可证由 MIT 收紧为 AGPL-3.0-only。**0.2.10 新增侧栏快捷图标与原生设置入口：点左侧栏底部的星芒图标，或打开「设置 → 智能工作区」，即可直接进入配置卡片；卡片同时接入插件详情页的组合包配置槽，并保留组件行入口。后端、模型流程、状态结构与读取范围不变。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
 
-发布页：[GitHub Releases · v0.2.9](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.9)（独立安装包与校验和随 Release 发布）。
+发布页：[GitHub Releases · v0.2.10](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.10)（独立安装包与校验和随 Release 发布）。
 
-![配置卡片（0.2.7，Apple Liquid Glass）](docs/screenshots/config.png)
+![侧栏快捷入口（0.2.10）：点击左下角星芒图标直接进入配置卡片](docs/screenshots/sidebar-shortcut.png)
 
-> 配置卡片（0.2.7）：半透明毛玻璃标题栏、空气感 mesh 背景、白色内容层、墨色胶囊主按钮；最近会话与检索结果同时展示「目录入口」「实际存储」，可直接在资源管理器打开或复制完整路径。截图来自真实 DSH 宿主。
+> 侧栏快捷入口（0.2.10）：左侧栏底部新增星芒图标（截图左下角、账号菜单上方）；点一下即打开本插件详情并定位到原生配置卡片。另有「设置 → 智能工作区」与「插件 → dsh-smart-workspace → 组件行」两个入口。卡片本身沿用 0.2.2 起的 Apple Liquid Glass 设计；截图来自真实 DSH 宿主。
 
 ## 界面设计（0.2.2 起）
 
@@ -19,13 +19,14 @@
 - **颜色与按钮**：`#1d1d1f` 墨色系与中性灰；主操作是墨色渐变玻璃胶囊，次操作是白色玻璃胶囊；`jade` 只表示运行中、已启用与相关度，`ember` 只表示出错。
 - **字体与数字**：`SF Pro / PingFang SC / Segoe UI / Microsoft YaHei` 系统字体栈；统计数字使用同宽数字（`tabular-nums`），刷新时不跳动。
 - **检索**：搜索框、Top 范围与「检索」按钮合并为柔和胶囊；结果卡展示相关度、摘要、标签、模型、「目录入口」「实际存储」两条完整路径，以及「在资源管理器中打开」「复制完整路径」「读取首层」，读取预览用独立代码块呈现。
+- **侧栏快捷图标（0.2.10）**：与卡片 hero 同一枚墨色星芒，34×34 圆角点击区，位于账号菜单上方；宽栏与收起后的图标栏都可见，悬停/按下/键盘聚焦沿用原生交互反馈，`aria-label="打开智能工作区设置"`。
 - **自适应与可访问性**：1000px 视口下统计卡折为两列、表单单列；`prefers-reduced-motion` 下关闭过渡动画。原有 `aria-label`、`role="switch"`、按钮与字段文字保持不变。
 
-在真实 DSH 宿主中验证：界面交互 10 / 10 项断言通过（卡片挂载、Apple 样式令牌、检索命中、首层读取只返回 `README.md`、开关持久化、表单保存/落库/还原、键盘焦点可达），1440px 与 1000px 视口逐张目检无裁切；0.2.5 重新跑了配置卡片 7 / 7 项断言；0.2.6 在隔离真实宿主里验证了标题目录缺失后仍能检索并按 `sessionId` 读取首层；0.2.7 在全新隔离宿主完成 **25 / 25** 项端到端断言：入口与真实 home 分行展示、路径完整不裁切、复制路径、真实打开资源管理器、首层读取不泄露嵌套文件、API 契约与回退一致。截图见 [配置卡片](docs/screenshots/config.png)、[检索结果与目录入口/实际存储](docs/screenshots/search.png)、[首层读取预览](docs/screenshots/preview.png) 与 [窄屏布局](docs/screenshots/narrow.png)。
+在真实 DSH 宿主中验证：界面交互 10 / 10 项断言通过（卡片挂载、Apple 样式令牌、检索命中、首层读取只返回 `README.md`、开关持久化、表单保存/落库/还原、键盘焦点可达），1440px 与 1000px 视口逐张目检无裁切；0.2.5 重新跑了配置卡片 7 / 7 项断言；0.2.6 在隔离真实宿主里验证了标题目录缺失后仍能检索并按 `sessionId` 读取首层；0.2.7 在全新隔离宿主完成 **25 / 25** 项端到端断言。0.2.10 在全新隔离宿主实测：侧栏图标可见且点击后卡片落在视口内（顶部约 14px）、「设置 → 智能工作区」可打开卡片、组合包页与组件行页各只挂载 1 张卡片、1000px 窄窗下图标可见且卡片 864px 宽无横向溢出，控制台无插件告警。截图见 [侧栏首页图标](docs/screenshots/sidebar-home.png)、[点击后的配置卡片](docs/screenshots/sidebar-shortcut.png)、[原生设置节](docs/screenshots/settings-section.png)、[窄屏侧栏](docs/screenshots/sidebar-narrow.png)、[配置卡片](docs/screenshots/config.png)、[检索结果与目录入口/实际存储](docs/screenshots/search.png)、[首层读取预览](docs/screenshots/preview.png) 与 [窄屏布局](docs/screenshots/narrow.png)。
 
 ## 需求对照
 
-| 你的要求 | 当前实现（0.2.9，功能同 0.2.8） | 验证情况 |
+| 你的要求 | 当前实现（0.2.10，功能同 0.2.9 + 快捷入口） | 验证情况 |
 | --- | --- | --- |
 | 工作区选择器里有「智能工作区」 | 用原生 `workspaceRegistry` 登记根目录为真实 DSH 工作区，出现在原生工作区列表，不是伪造的菜单项 | 端到端通过 |
 | 新对话自动总结摘要标题 | 首轮完成后，用当前对话模型（或单独配置的模型）生成标题与摘要，再通过原生 `sessionTitle.rename` 写入 | 真实模型端到端通过 |
@@ -34,7 +35,7 @@
 | 本地小向量模型标记、实时查阅 | 内置 384 维离线向量模型 `hash-ngram-v1`，即时索引标题、摘要和词条；配置卡片里可实时检索 | 检索与界面通过；见下方「关于向量模型」 |
 | 需要时筛选并读取其他工作区，无需持续读子目录、不多耗 token | 系统提示引导模型先 `smart_workspace_search`（只查索引不读文件，结果给出「目录入口」「实际存储」与 `entryAvailable`），确认需要后再 `smart_workspace_read`（`sessionId` / `homeDirectory` / `directory` 均可定位）；只读目标目录**第一层**文本，有字符预算、不递归、不监听。0.2.8 进一步压缩系统引导/工具描述/结果文本，标题只带首条用户消息+末条助手回答，词条只取最近两轮，并收紧输出上限 | 三轮端到端中模型实际调用两工具；0.2.7 入口缺失/冲突自动回退；深层文件未泄露；0.2.8 提示预算、截断与缓存失效由 61 项单测覆盖 |
 | 支持默认选中智能工作区 | 原生配置项 `defaultWorkspace` 默认开启；客户端轻量包装 `uiWorkspace.startSession`，只对「未指定工作区」的新会话生效 | 新会话默认显示「智能工作区」；开关即时生效 |
-| 组件采用 DSH 原生适配 | 原生工作区、原生会话标题、原生工作目录、原生配置表单（Schemastery volatile）、原生插件配置槽位卡片、原生工具和系统提示 | 配置卡片挂载、开关、保存表单、检索/读取均实测 |
+| 组件采用 DSH 原生适配 | 原生工作区、原生会话标题、原生工作目录、原生配置表单（Schemastery volatile）、原生工具和系统提示；配置卡片接入 `plugins.bundle.config` / `plugins.row.config` / `settings.section`，侧栏图标接入 `sidebar.footer.action` 并调用官方 `pluginNavigation` | 配置卡片挂载、开关、保存表单、检索/读取、侧栏/设置入口均实测 |
 
 ## 关键修复：从「空壳标题目录」到「真实目录映射」
 
@@ -89,7 +90,7 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 | 检索 + top4 入口校验平均 | —（旧版在排序阶段已对全部会话 stat） | 1.24 ms（相对旧版纯检索约 10×） |
 | 工作区向量重建 200 次（冷 → 热） | 330.7 ms | 17.4 ms（约 19×） |
 
-说明：字数为 JS 字符数，实际 token 随分词与对话内容浮动；输入/输出上限与调用次数减少是主要收益。0.2.8 的自动化回归为 **61 / 61**（7 个测试文件），覆盖标题摘要截取、80 轮滚动窗口、输出上限、只提取最近两轮词条、向量缓存随内容失效、排序阶段不探测文件系统而 topK 阶段给可读性等；0.2.7 的 **25 / 25** 真实宿主端到端继续作为功能基线，0.2.8 未改 UI、路由、状态结构和读取边界；0.2.9 只改许可证，复跑同为 **61 / 61**。完整记录见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)。
+说明：字数为 JS 字符数，实际 token 随分词与对话内容浮动；输入/输出上限与调用次数减少是主要收益。0.2.8 的自动化回归为 **61 / 61**（7 个测试文件），覆盖标题摘要截取、80 轮滚动窗口、输出上限、只提取最近两轮词条、向量缓存随内容失效、排序阶段不探测文件系统而 topK 阶段给可读性等；0.2.7 的 **25 / 25** 真实宿主端到端继续作为功能基线，0.2.8 未改 UI、路由、状态结构和读取边界；0.2.9 只改许可证，复跑同为 **61 / 61**；0.2.10 后端未改，复跑同为 **61 / 61**，另加真实宿主侧栏/设置 UI 验证。完整记录见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)。
 
 ## 真实端到端结果
 
@@ -127,19 +128,19 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 ## 安装
 
-仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.9.tgz](dist/dsh-smart-workspace-0.2.9.tgz)（94,657 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
+仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.10.tgz](dist/dsh-smart-workspace-0.2.10.tgz)（98,058 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
 
-也可以直接下载 [v0.2.9 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.9/dsh-smart-workspace-0.2.9.tgz)（94,657 字节，SHA-256 `df4db96c8908464ba1053784fc27551adb17fc03dbdebe677e6199f15200a2a9`）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.9/SHA256SUMS)。这是 0.2.9 的最终源码与发布包；升级后需重启 DSH。
+也可以直接下载 [v0.2.10 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.10/dsh-smart-workspace-0.2.10.tgz)（98,058 字节，SHA-256 `08ca763b98033882895c5df2ddd8346d671b15a977b75780df75519b3b06bc0e`）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.10/SHA256SUMS)。这是 0.2.10 的最终源码与发布包；升级后需重启 DSH。
 
 1. 在 DSH 的「插件」页选择安装本地插件包（`.tgz`），指向上面的文件；也可以通过宿主插件管理器调用 `install_bundle`，`target` 填该 tgz 的绝对路径。
 2. 按 DSH 提示重载或重启宿主，使新的客户端与服务端模块生效。
-3. 打开「插件 → dsh-smart-workspace」，点击「包含的组件」里的 `smart-workspace` 子行，即可看到原生配置槽位中的「智能工作区」卡片。
+3. 点左侧栏底部的星芒图标，直接进入「智能工作区」配置卡片；也可打开「设置 → 智能工作区」，或「插件 → dsh-smart-workspace → 包含的组件 → `smart-workspace`」。
 
 从源码重新打包：
 
 ```bash
 cd plugins/dsh-smart-workspace
-npm pack                    # 生成 dsh-smart-workspace-0.2.9.tgz
+npm pack                    # 生成 dsh-smart-workspace-0.2.10.tgz
 npm test                    # 61 项单元测试
 npm run check               # node --check
 ```
@@ -223,14 +224,14 @@ npm run check               # node --check
 - 在本地索引里输入关键词实时检索，看到命中目录的摘要、词条、模型、相关度、「目录入口 / 实际存储」完整路径、相关度，以及「在资源管理器中打开」「复制完整路径」「读取首层」按钮；
 - 查看最近沉淀的会话（同样可在资源管理器打开或复制入口路径）；刷新状态。
 
-> 提示：卡片位于「插件 → dsh-smart-workspace → 包含的组件 → `smart-workspace`」子行内，这是 DSH 原生 `plugins.row.config` 槽位；不是在插件详情首页。进入详情后需点击一次子行。
+> 提示：最快入口是左侧栏底部（账号菜单上方）的星芒图标：点击会打开插件详情并定位到原生 `plugins.bundle.config` 槽位里的卡片；「设置 → 智能工作区」（`settings.section`）与「包含的组件 → `smart-workspace`」（`plugins.row.config`）也显示同一张卡片。
 
 ## 架构
 
 ```text
 plugins/dsh-smart-workspace/
 ├── index.js                 # Host 入口：Config/inject、工具、系统提示、HTTP 状态接口、会话监听
-├── client.js                # 浏览器半边：原生配置槽位卡片 + uiWorkspace.startSession 默认工作区策略
+├── client.js                # 浏览器半边：三处原生槽位卡片 + 侧栏快捷图标/设置节 + 默认工作区策略
 ├── lib/
 │   ├── config.js            # Schemastery volatile 配置与读取
 │   ├── workspace.js         # 登记/复用原生工作区、置顶
@@ -304,6 +305,8 @@ npm pack          # 重新生成安装包
 ```
 
 单元测试覆盖：配置解析与回退、标题/词条 JSON 容错解析、标题与目录清理和去重、对话提取（含长会话滚动窗口与标题摘要截取）、哈希向量与排序、状态持久化/旧索引重建、搜索与首层读取边界、工具 schema/预算/错误、首轮主流程、目录去重、LLM 失败兜底、cwd pending 重试、摘要模型覆盖、标签间隔/非法标签重试、旧会话/子代理/失败轮次忽略、启动前空草稿接管、受管 home 创建与标题链接、空白 home 草稿复用、重启成员挂回、旧状态回填真实 home、按 `sessionId`/实际目录/标题回退读取与越界拒绝、可用性标记与不再处理、入口严格校验/同名真实目录冲突不覆盖/仅打开时自愈/伪造 home 与越界链接被拒/搜索工具状态回退与资源管理器命令参数、提示词预算与输出上限、词条只取最近两轮、会话/工作区向量缓存及失效等。
+
+0.2.10 的侧栏/设置界面另在隔离真实宿主中验证：展开侧栏图标 34×34 可见、点击后卡片顶部 y≈14 且在视口内、原生设置面板出现「智能工作区」且卡片 564px 宽无溢出、组合包页与组件行页各 1 张卡片、1000px 折叠侧栏图标可见且卡片 864px 宽无溢出、无插件控制台告警。
 
 更细的验收记录与复验步骤见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)；版本变更见 [CHANGELOG.md](plugins/dsh-smart-workspace/CHANGELOG.md)。
 
