@@ -373,3 +373,12 @@
 - 安装包 SHA-256：`df4db96c8908464ba1053784fc27551adb17fc03dbdebe677e6199f15200a2a9`；24 个文件，内含 AGPL-3.0 全文 `LICENSE` 与 `"license": "AGPL-3.0-only"`。`dist/SHA256SUMS` 同时保留 0.2.8 与 0.2.9 两行并校验通过。
 - `npm test` **61 / 61**（代码未改）；GitHub License API 已识别为 `AGPL-3.0` / GNU Affero General Public License v3.0。
 - 桌面 profile：`plugin_manager.install_bundle` 安装最终 0.2.9，返回 `application: applied`；安装目录 `~/.dsh/profiles/desktop/node_modules/dsh-smart-workspace` 的 `package.json` 为 0.2.9 / `AGPL-3.0-only`，`LICENSE` 34,523 字节且 SHA-256 与仓库一致。重启 DSH 后插件详情/安装包版本显示为 0.2.9。
+
+### v0.2.10 侧栏快捷入口发布记录（2026-12-25）
+
+- 提交 `e0b4d710ab7219a286686060d3b28495fcbc9cd6`（`feat: add sidebar shortcut and native settings entry (v0.2.10)`），已推送 `main` 与标签 `v0.2.10`（标签指向同一提交）。
+- GitHub Release：<https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.10>（Release id `497439482`，标题「v0.2.10 · 侧栏快捷图标与原生设置入口」，发布时间 2026-12-25 23:11:39 Asia/Shanghai）。资产：`dsh-smart-workspace-0.2.10.tgz`（98,058 字节，id `941236321`）与 `SHA256SUMS`（304 字节，id `941237014`）；两者均已重新下载复核，安装包哈希与仓库文件一致。
+- 最终安装包：`dist/dsh-smart-workspace-0.2.10.tgz`，98,058 字节、24 个文件，SHA-256 `08ca763b98033882895c5df2ddd8346d671b15a977b75780df75519b3b06bc0e`；`dist/SHA256SUMS` 同时保留 0.2.8 / 0.2.9 / 0.2.10 三行并全部校验通过。
+- 门禁：`npm test` **61 / 61**、`node --check client.js` 通过；隔离真实宿主 0.2.10 验证见上方「v0.2.10 侧栏快捷入口验收」。
+- 桌面 profile：`plugin_manager.install_bundle` 安装最终 0.2.10，返回 `application: applied`、`version: 0.2.10`；`~/.dsh/profiles/desktop/node_modules/dsh-smart-workspace/package.json` 为 0.2.10 / `AGPL-3.0-only`，`client.js` 含 `sidebar.footer.action`、`plugins.bundle.config`、`settings.section` 与 `openBundle`。若当前桌面窗口尚未显示新图标，刷新页面或重启 DSH 即可。
+- 本发布记录为发布后的文档补记，不改变安装包与校验和；图包内含此前版本的 README / CHANGELOG / STATUS 与 0.2.7 的真实界面截图。
