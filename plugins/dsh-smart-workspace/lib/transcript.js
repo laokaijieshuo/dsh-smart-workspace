@@ -6,6 +6,21 @@
 const DEFAULT_MAX_CHARS = 14000
 const DEFAULT_MAX_MESSAGE_CHARS = 3000
 
+// 标题/摘要只需要「用户要做什么 + 助手最终交付了什么」；更长的历史对起标题收益很低。
+export const TITLE_INPUT_LIMITS = Object.freeze({
+  firstUserMaxChars: 1800,
+  assistantMaxChars: 2400,
+  maxChars: 4500,
+})
+
+// 词条只需反映最近两轮的主题；过长的历史与单条消息会线性推高每次提炼的输入 token。
+export const TAGS_INPUT_LIMITS = Object.freeze({
+  turns: 2,
+  fallbackMessages: 6,
+  maxChars: 4000,
+  maxMessageChars: 1400,
+})
+
 function isRecord(value) {
   return value !== null && typeof value === 'object'
 }
@@ -72,8 +87,43 @@ export function extractDialogue(events, { maxMessages = 60 } = {}) {
       seq: event.seq,
       turn: Number.isInteger(data?.turn) ? data.turn : turn + 1,
     })
+    // 长会话只保留尾部窗口，避免把全部历史攒在内存里才 slice；最终结果与 slice(-maxMessages) 一致。
+    if (maxMessages > 0 && messages.length > maxMessages * 2) {
+      messages.splice(0, messages.length - maxMessages)
+    }
   }
   return messages.slice(-maxMessages)
+}
+
+/** 截取字符串开头（用于保留用户诉求与回答结论），并加省略号。 */
+function headChars(text, maxChars) {
+  if (maxChars <= 0) return ''
+  if (text.length <= maxChars) return text
+  return `${text.slice(0, maxChars - 1)}…（已截断）`
+}
+
+/**
+ * 标题/摘要的紧凑输入：首条真人消息 + 最后一条模型回答。
+ * 输出上限受 TITLE_INPUT_LIMITS 控制，通常远小于完整对话。
+ */
+export function titleDigest(messages, {
+  firstUserMaxChars = TITLE_INPUT_LIMITS.firstUserMaxChars,
+  assistantMaxChars = TITLE_INPUT_LIMITS.assistantMaxChars,
+  maxChars = TITLE_INPUT_LIMITS.maxChars,
+} = {}) {
+  const list = Array.isArray(messages) ? messages : []
+  const firstUser = list.find((message) => message.role === 'user')?.text ?? ''
+  let lastAssistant = ''
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (list[index].role === 'assistant') {
+      lastAssistant = list[index].text ?? ''
+      break
+    }
+  }
+  const parts = []
+  if (firstUser) parts.push(`[用户]\n${headChars(firstUser.trim(), firstUserMaxChars)}`)
+  if (lastAssistant) parts.push(`[助手]\n${headChars(lastAssistant.trim(), assistantMaxChars)}`)
+  return tailChars(parts.join('\n\n'), maxChars)
 }
 
 /** 截取字符串尾部（保留最近的内容），并加省略号。 */

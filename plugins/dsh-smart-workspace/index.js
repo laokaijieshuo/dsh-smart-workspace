@@ -32,10 +32,10 @@ export const Config = createConfigSchema(z)
 
 const BASE = '/smart-workspace'
 const TOOL_GUIDANCE = [
-  '【智能工作区】当前工作区根目录下按对话标题建了许多子目录，每个子目录代表一个历史议题，后端保存了它们的标题、摘要和每轮提炼的特征词条，并用本地哈希向量模型（hash-ngram-v1，完全离线）建立了索引。',
-  '- 当用户提到以前的项目/对话，或当前任务可能需要参考别的目录时，先调用 smart_workspace_search(query) 让本地向量索引筛选相关目录（只查索引，不读文件，不额外消耗文件 token）。',
-  '- 只有确认需要某个目录的内容时，才对最相关的一两个结果调用 smart_workspace_read（可传 directory 或 sessionId）；它只读取该目录第一层的文本文件，不递归子目录，并有字符预算。不要反复遍历或批量读取所有目录。',
-  '- 普通编码/提问任务不要调用这两个工具。',
+  '【智能工作区】历史议题已按标题建目录，并在本地向量索引中保存标题、摘要和特征词条（离线）。',
+  '- 用户提到以前的项目/对话，或任务可能参考别的目录时：先调用 smart_workspace_search(query) 只查索引，不读文件。',
+  '- 确认需要后，只对最相关的 1–2 个结果调用 smart_workspace_read（传 sessionId）；仅读首层文本，有字符预算，不递归子目录。',
+  '- 普通任务不要调用这两个工具。',
 ].join('\n')
 
 function createLogger() {

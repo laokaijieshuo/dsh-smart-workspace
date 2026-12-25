@@ -51,15 +51,20 @@ test('store：持久化、标题/摘要、词条去重、按模型聚合并重�
   store.setSessionActive('s1')
   assert.equal(store.getSession('s1').status, 'active')
 
+  const vectorBeforeTags = store.getWorkspace('ws1').vector
   const added = store.addSessionTags('s1', ['向量检索', '数据导入', '向量检索', 'dsh 插件'], 3)
   assert.deepEqual(added, ['向量检索', '数据导入', 'dsh 插件'])
   const addedAgain = store.addSessionTags('s1', ['DSH 插件', '新词条'], 6)
   assert.deepEqual(addedAgain, ['新词条'], '大小写不敏感去重')
+  assert.notEqual(store.getWorkspace('ws1').vector, vectorBeforeTags, '标题/词条变化后重新计算工作区向量')
   assert.equal(store.getSession('s1').lastTagTurn, 6)
   assert.equal(store.getSession('s1').tags.length, 4)
 
   const workspace = store.getWorkspace('ws1')
   assert.ok(workspace.vector.length === 384)
+  const workspaceVector = workspace.vector
+  store.setSessionModel('s1', { provider: 'fake', model: 'm1' })
+  assert.equal(store.getWorkspace('ws1').vector, workspaceVector, '仅模型元数据变化时复用已算好的工作区向量')
   assert.equal(workspace.models['fake/m1'].provider, 'fake')
   assert.deepEqual(workspace.models['fake/m1'].sessionIds, ['s1'])
   assert.deepEqual(workspace.models['fake/m1'].tags, ['向量检索', '数据导入', 'dsh 插件', '新词条'])
@@ -312,7 +317,9 @@ test('homes 可读：搜索同时给出标题目录与实际 home；sessionId / 
   assert.equal(found[0].sessionId, 's-linked')
   assert.ok(samePath(found[0].directory, titleLinked))
   assert.ok(samePath(found[0].homeDirectory, homeLinked))
-  assert.equal(found[0].available, true)
+  assert.equal('available' in found[0], false, 'searchAreas 排序阶段不探测文件系统')
+  const foundView = await enrichSearchResults(store, root, found)
+  assert.equal(foundView[0].available, true)
   const old = searchAreas(store, '家庭账本 收支记录', { topK: 3 })
   assert.equal(old[0].sessionId, 's-missing')
   assert.ok(samePath(old[0].homeDirectory, homeMissing))
@@ -328,7 +335,9 @@ test('homes 可读：搜索同时给出标题目录与实际 home；sessionId / 
   store.addSessionTags('s-ghost', ['失效目录'], 3)
   const ghost = searchAreas(store, '失效目录', { topK: 8 })
   assert.equal(ghost[0].sessionId, 's-ghost')
-  assert.equal(ghost[0].available, false)
+  assert.equal('available' in ghost[0], false, '搜索排序不等同于可读性结论')
+  const ghostView = await enrichSearchResults(store, root, ghost)
+  assert.equal(ghostView[0].available, false, '仅由 topK 补全阶段给出不可读标记')
 
   // 根下存在用户自己的同名真实目录（与受管 home 冲突）：不能被当作会话入口，搜索回退到真实 home，目录原样保留。
   const conflictHome = join(root, '.smart-workspace', 'homes', 's-conflict')
@@ -411,21 +420,22 @@ test('homes 可读：搜索同时给出标题目录与实际 home；sessionId / 
   assert.ok(search.results[0].homeDirectory)
   if (linked) {
     assert.equal(search.results[0].entryAvailable, true)
-    assert.match(searchText, /目录入口：/)
-    assert.match(searchText, /实际存储：/)
+    assert.match(searchText, /目录：.*股市速览单页PPT生成/)
+    assert.match(searchText, /sessionId=s-linked/)
+    assert.ok(!searchText.includes('实际存储：'), '入口正常时不再重复打印实际存储路径')
   }
   const fallbackSearch = await searchTool.execute({ query: '家庭账本 收支记录', topK: 1 }, {})
   assert.equal(fallbackSearch.results[0].entryAvailable, false)
   assert.ok(samePath(fallbackSearch.results[0].directory, homeMissing))
   const fallbackSearchText = searchTool.output.render({}, fallbackSearch)[0].text
-  assert.match(fallbackSearchText, /实际存储：.*回退为实际存储/)
+  assert.match(fallbackSearchText, /实际存储：.*回退/)
   assert.ok(!fallbackSearchText.includes(titleMissing), '不再把不存在的入口路径交给模型')
   const conflictSearch = await searchTool.execute({ query: '冲突保留的账本', topK: 1 }, {})
   assert.equal(conflictSearch.results[0].entryAvailable, false)
   assert.ok(samePath(conflictSearch.results[0].directory, conflictHome))
   const ghostResult = await searchTool.execute({ query: '失效目录', topK: 8 }, {})
   assert.equal(ghostResult.results[0].available, false)
-  assert.match(searchTool.output.render({}, ghostResult)[0].text, /旧版遗留条目，无法读取/)
+  assert.match(searchTool.output.render({}, ghostResult)[0].text, /旧版遗留条目，目录不可读/)
   const readHome = await readTool.execute({ directory: homeLinked, maxChars: 4000 }, {})
   assert.equal(readHome.ok, true)
   assert.deepEqual(readHome.files, ['page-01.svg', 'spec.md'])
@@ -436,12 +446,46 @@ test('homes 可读：搜索同时给出标题目录与实际 home；sessionId / 
     const readLinked = await readTool.execute({ sessionId: 's-linked', maxChars: 4000 }, {})
     const readLinkedText = readTool.output.render({}, readLinked)[0].text
     assert.ok(readLinkedText.includes(`目录：${titleLinked}`), '按 sessionId 读取时展示标题目录')
-    assert.ok(readLinkedText.includes(`实际目录：${homeLinked}`), '同时展示真实 home，便于核对')
+    assert.ok(!readLinkedText.includes('实际目录：'), '读取文本不再重复输出实际目录，homeDirectory 仍保留在结构化结果中')
+    assert.ok(samePath(readLinked.homeDirectory, homeLinked))
   }
   const readFallback = await readTool.execute({ sessionId: 's-missing', maxChars: 4000 }, {})
   assert.equal(readFallback.ok, true)
   assert.deepEqual(readFallback.files, ['ledger.md'])
   assert.ok(samePath(readFallback.homeDirectory, homeMissing))
+})
+
+test('searchAreas：向量缓存随标题/摘要/词条变化失效，查询结果不陈旧', async (t) => {
+  const dir = await tempDir(t)
+  const store = createStore(join(dir, 'state.json'))
+  await store.load()
+  const add = async (id, title, summary, tags) => {
+    await store.trackSession({ id, workspaceId: 'ws1' })
+    store.updateSessionTitle(id, { title, summary, dirName: title, directory: join(dir, title), titleSource: 'llm' })
+    if (tags?.length) store.addSessionTags(id, tags, 3)
+    store.setSessionActive(id)
+  }
+  await add('s-travel', '旅行计划', '五日行程与机票酒店', ['机票预订', '行程'])
+  await add('s-project', '项目排期', '整理本周任务与里程碑', ['周报整理'])
+
+  const before = searchAreas(store, '账单导入 分类', { topK: 4 })
+  assert.equal(before.length, 0, '无关会话不进入结果')
+  assert.equal(searchAreas(store, '机票酒店', { topK: 4 })[0].sessionId, 's-travel')
+
+  // 标题/摘要/词条变化应让缓存失效：同一个 store 立即搜到新主题。
+  store.updateSessionTitle('s-project', {
+    title: '账单导入方案', summary: '设计账单导入与自动分类', dirName: '账单导入方案', directory: join(dir, '账单导入方案'), titleSource: 'llm',
+  })
+  store.addSessionTags('s-project', ['账单导入', '分类'], 3)
+  const afterTitle = searchAreas(store, '账单导入 分类', { topK: 4 })
+  assert.equal(afterTitle[0].sessionId, 's-project')
+  assert.ok(afterTitle[0].score > 0.2)
+
+  // 仅新增词条也要触发重算。
+  await add('s-weather', '周末安排', '周末出门前的准备', [])
+  assert.equal(searchAreas(store, '量子计算', { topK: 4 }).some((item) => item.sessionId === 's-weather'), false)
+  store.addSessionTags('s-weather', ['量子计算'], 3)
+  assert.equal(searchAreas(store, '量子计算', { topK: 4 })[0].sessionId, 's-weather')
 })
 
 test('defineSmartWorkspaceTools：schema、execute、render、字符预算与失败返回', async (t) => {

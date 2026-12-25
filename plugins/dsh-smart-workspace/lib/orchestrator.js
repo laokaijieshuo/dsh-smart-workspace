@@ -11,6 +11,7 @@ import { parseTags, parseTitle, TAGS_SYSTEM, TITLE_SYSTEM, buildTagsPrompt, buil
 import { homeExists, homeForSession, isManagedCwd, linkTitleDirectory } from './session-home.js'
 import {
   dialogueToText, extractDialogue, humanMessages, recentMessages, recentTurns,
+  TAGS_INPUT_LIMITS, TITLE_INPUT_LIMITS, titleDigest,
 } from './transcript.js'
 
 function errorText(error) {
@@ -190,12 +191,12 @@ export class SmartWorkspaceService {
               route,
               system: TITLE_SYSTEM,
               prompt: buildTitlePrompt({
-                dialogueText: dialogueToText(dialogue, { maxChars: 14000, maxMessageChars: 3000 }),
+                dialogueText: titleDigest(dialogue, TITLE_INPUT_LIMITS),
                 firstUserMessage: firstUser,
               }),
               sessionId: id,
-              maxTokens: 600,
-              timeoutMs: 45000,
+              maxTokens: 320,
+              timeoutMs: 30000,
               purpose: 'smart-workspace-title',
             })
             const raw = generated.text
@@ -246,7 +247,7 @@ export class SmartWorkspaceService {
     const interval = runtime.config.tagInterval
     if (entry && entry.status === 'active' && interval > 0 && turn - entry.lastTagTurn >= interval) {
       try {
-        await this.generateTags(session, entry, events, route, turn)
+        await this.generateTags(session, entry, dialogue, route, turn)
       } catch (error) {
         // 词条失败不影响会话与已保存的标题；下一轮仍满足间隔会再次尝试。
         this.logger.warn?.(`[smart-workspace] 会话 ${id} 第 ${turn} 轮词条提炼失败：${errorText(error)}`)
@@ -270,12 +271,15 @@ export class SmartWorkspaceService {
     this.store.setSessionActive(entry.id)
   }
 
-  async generateTags(session, entry, events, route, turn) {
+  async generateTags(session, entry, dialogue, route, turn) {
     if (!route) throw new Error('无法确定当前模型')
-    const dialogue = extractDialogue(events)
-    const recent = recentTurns(dialogue, 4)
-    const picked = recent.length > 0 ? recent : recentMessages(dialogue, 12)
-    const text = dialogueToText(picked, { maxChars: 10000, maxMessageChars: 2400 })
+    const messages = Array.isArray(dialogue) ? dialogue : []
+    const recent = recentTurns(messages, TAGS_INPUT_LIMITS.turns)
+    const picked = recent.length > 0 ? recent : recentMessages(messages, TAGS_INPUT_LIMITS.fallbackMessages)
+    const text = dialogueToText(picked, {
+      maxChars: TAGS_INPUT_LIMITS.maxChars,
+      maxMessageChars: TAGS_INPUT_LIMITS.maxMessageChars,
+    })
     if (!text.trim()) return
     const generated = await generateText({
       ctx: this.ctx,
@@ -288,8 +292,8 @@ export class SmartWorkspaceService {
         sessionTitle: entry.title,
       }),
       sessionId: session.id,
-      maxTokens: 240,
-      timeoutMs: 30000,
+      maxTokens: 160,
+      timeoutMs: 20000,
       purpose: 'smart-workspace-tags',
     })
     const raw = generated.text

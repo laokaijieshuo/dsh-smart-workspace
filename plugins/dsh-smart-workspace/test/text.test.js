@@ -3,10 +3,13 @@ import assert from 'node:assert/strict'
 import {
   FALLBACK_DIR_NAME, chooseUniqueName, cleanTitle, collapseWhitespace, sanitizeDirName,
 } from '../lib/naming.js'
-import { parseTitle, parseTags } from '../lib/prompts.js'
+import {
+  buildTagsPrompt, buildTitlePrompt, parseTitle, parseTags, TAGS_SYSTEM, TITLE_SYSTEM,
+} from '../lib/prompts.js'
 import { parseTagsResponse, parseTitleResponse, tagsToText } from '../lib/parsing.js'
 import {
   dialogueToText, extractDialogue, extractText, humanMessages, recentMessages, recentTurns, tailChars,
+  TAGS_INPUT_LIMITS, TITLE_INPUT_LIMITS, titleDigest,
 } from '../lib/transcript.js'
 
 test('标题清理：剥离强调、书名号、编号与首尾标点，并按字符截断', () => {
@@ -166,4 +169,71 @@ test('文本提取、消息筛选与截断', () => {
 test('parseTitle 是带兜底的薄包装', () => {
   assert.equal(parseTitle('not json at all\nsecond line', '首条消息').title, 'not json at all')
   assert.equal(parseTitle('', '首条消息').title, '首条消息')
+})
+
+test('extractDialogue：滚动窗口只保留尾部，长会话下结果与 slice 一致', () => {
+  const events = []
+  for (let turn = 1; turn <= 80; turn += 1) {
+    events.push({ type: 'user/message', seq: turn * 2, data: { turn, message: { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: `问${turn}` }] } } })
+    events.push({ type: 'assistant/message', seq: turn * 2 + 1, data: { turn, message: { role: 'assistant', source: { kind: 'model' }, content: [{ type: 'text', text: `答${turn}` }] } } })
+    events.push({ type: 'turn/end', seq: turn * 2 + 2, data: { turn } })
+  }
+  const all = extractDialogue(events, { maxMessages: 500 })
+  for (const maxMessages of [1, 2, 7, 60]) {
+    const windowed = extractDialogue(events, { maxMessages })
+    assert.deepEqual(windowed, all.slice(-maxMessages), `maxMessages=${maxMessages}`)
+    assert.equal(windowed.length, maxMessages)
+  }
+  assert.equal(extractDialogue(events, { maxMessages: 7 }).at(-1).text, '答80')
+})
+
+test('titleDigest：仅首条用户消息 + 最后一条助手回答，受长度上限约束', () => {
+  const middle = { role: 'assistant', text: 'MIDDLE_SHOULD_NOT_APPEAR' }
+  const messages = [
+    { role: 'user', text: `开头诉求${'甲'.repeat(6000)}` },
+    middle,
+    { role: 'assistant', text: 'EARLIER_ANSWER_SHOULD_NOT_APPEAR' },
+    { role: 'user', text: '中间追问' },
+    { role: 'assistant', text: `最终交付${'乙'.repeat(6000)}` },
+  ]
+  const digest = titleDigest(messages)
+  assert.ok(digest.includes('开头诉求'))
+  assert.ok(digest.includes('最终交付'))
+  assert.ok(digest.includes('已截断'))
+  assert.ok(digest.length <= TITLE_INPUT_LIMITS.maxChars)
+  assert.ok(!digest.includes('MIDDLE_SHOULD_NOT_APPEAR'))
+  assert.ok(!digest.includes('EARLIER_ANSWER_SHOULD_NOT_APPEAR'))
+
+  const short = titleDigest([
+    { role: 'user', text: '帮我做账本' },
+    { role: 'assistant', text: '先画表结构' },
+  ])
+  assert.equal(short, '[用户]\n帮我做账本\n\n[助手]\n先画表结构')
+  assert.equal(titleDigest([]), '')
+  assert.equal(titleDigest(null), '')
+})
+
+test('提示词与预算：系统提示精简、标题/词条输入有明确上限', () => {
+  assert.ok(TITLE_SYSTEM.length < 240, `标题系统提示 ${TITLE_SYSTEM.length} 字`)
+  assert.ok(TAGS_SYSTEM.length < 210, `词条系统提示 ${TAGS_SYSTEM.length} 字`)
+  assert.ok(TITLE_INPUT_LIMITS.maxChars <= 4500)
+  assert.ok(TITLE_INPUT_LIMITS.firstUserMaxChars + TITLE_INPUT_LIMITS.assistantMaxChars <= TITLE_INPUT_LIMITS.maxChars)
+  assert.ok(TAGS_INPUT_LIMITS.maxChars <= 4000)
+  assert.equal(TAGS_INPUT_LIMITS.turns, 2)
+  assert.ok(TAGS_INPUT_LIMITS.maxMessageChars <= 1400)
+
+  const titlePrompt = buildTitlePrompt({
+    dialogueText: titleDigest([
+      { role: 'user', text: '主题'.repeat(5000) },
+      { role: 'assistant', text: '产出'.repeat(5000) },
+    ]),
+  })
+  const tagsPrompt = buildTagsPrompt({
+    dialogueText: dialogueToText([{ role: 'user', text: '最近话题'.repeat(1000) }], { maxChars: TAGS_INPUT_LIMITS.maxChars, maxMessageChars: TAGS_INPUT_LIMITS.maxMessageChars }),
+    existingTags: ['旧词条'], turn: 6, sessionTitle: '测试标题',
+  })
+  assert.ok(titlePrompt.length < 4800, `标题用户提示 ${titlePrompt.length} 字`)
+  assert.ok(tagsPrompt.length < 4400, `词条用户提示 ${tagsPrompt.length} 字`)
+  assert.ok(tagsPrompt.includes('第 6 轮'))
+  assert.ok(tagsPrompt.includes('最近话题'))
 })

@@ -3,7 +3,6 @@
 //   smart_workspace_read   —— 按需读取某一个目标目录的浅层文本文件（只读一层，不递归子目录）。
 // 两个工具都只允许访问智能工作区根目录下的直接子目录，以及受管会话的物理 home
 // （root/.smart-workspace/homes/<sessionId>，可通过 home 路径或 sessionId 指定）。
-import { existsSync } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { HIDDEN_DIR, homeExists, homeForSession, homesRoot, isWithin } from './session-home.js'
@@ -30,6 +29,26 @@ function areaText(entry) {
   return [entry.title, entry.summary, tags.join(' '), tags.join(' ')].filter(Boolean).join('\n')
 }
 
+// 会话向量缓存：store → (sessionId → {source, vector})。source 是完整的索引文本，
+// 标题/摘要/词条任一变化都会换 source 并重新 embed；只读查询不会重复计算。
+const AREA_VECTOR_CACHE = new WeakMap()
+const MAX_CACHED_AREAS = 4096
+
+function areaVector(store, entry) {
+  const source = areaText(entry)
+  let cache = AREA_VECTOR_CACHE.get(store)
+  if (!cache) {
+    cache = new Map()
+    AREA_VECTOR_CACHE.set(store, cache)
+  }
+  const cached = cache.get(entry.id)
+  if (cached && cached.source === source) return cached.vector
+  const vector = embedText(source)
+  if (cache.size >= MAX_CACHED_AREAS) cache.clear()
+  cache.set(entry.id, { source, vector })
+  return vector
+}
+
 /** 搜索相关目录（会话工作区）并按向量相似度排序。 */
 export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = {}) {
   const text = String(query ?? '').trim()
@@ -38,7 +57,7 @@ export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = 
   const scored = []
   for (const entry of store.listSessions()) {
     if (entry.status !== 'active' || !entry.directory) continue
-    const vector = embedText(areaText(entry))
+    const vector = areaVector(store, entry)
     let score = cosineSimilarity(queryVector, vector)
     // 标题/标签的直接命中做轻微加权，抵消哈希向量的偶然碰撞。
     const lower = text.toLowerCase()
@@ -55,8 +74,8 @@ export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = 
       directory: entry.directory,
       // 真实物理目录：新式会话在 root/.smart-workspace/homes/<sessionId>；旧式根目录会话与 directory 相同。
       homeDirectory: entry.home || entry.directory,
-      // 旧版遗留会话可能既没有受管 home，根下标题链接也已不存在：明确标出，避免用户把它当成可读结果。
-      available: Boolean((entry.home && existsSync(entry.home)) || (entry.directory && existsSync(entry.directory))),
+      // 这里只做内存里的向量排序，不探测文件系统；目录是否可读由 enrichSearchResults 在 topK 阶段确认，
+      // 既避免每次检索对全部会话做同步 stat，也复用其入口校验与回退结果。
       summary: entry.summary || '',
       tags: (entry.tags ?? []).map((tag) => tag.text),
       model: entry.modelKey,
@@ -223,21 +242,18 @@ export async function readArea(store, root, { directory, sessionId, maxChars = 4
 
 function searchResultText(results, summary) {
   if (results.length === 0) return summary
-  const lines = [summary, '（已按相关度排序；只有确认需要时才用 smart_workspace_read 读取目标目录，读取不会递归子目录。）']
+  const lines = [summary, '（按相关度排序；确认需要再用 smart_workspace_read(sessionId=…) 读取首层，不递归。）']
   results.forEach((item, index) => {
-    lines.push(`${index + 1}. ${item.title}${item.current ? '（当前目录）' : ''} — 相关度 ${item.score.toFixed(2)}`)
+    const id = item.sessionId ? `｜sessionId=${item.sessionId}` : ''
+    lines.push(`${index + 1}. ${item.title}${item.current ? '（当前）' : ''}｜${item.score.toFixed(2)}${id}`)
     if (item.available === false) {
-      lines.push(`   原记录目录：${item.directory}`)
-      lines.push('   状态：目录不存在或不可读（旧版遗留条目，无法读取）')
+      lines.push(`   旧版遗留条目，目录不可读（勿再读取）：${item.directory}`)
     } else if (item.entryAvailable === false) {
-      lines.push(`   实际存储：${item.directory}（目录入口缺失或冲突，已回退为实际存储）`)
+      lines.push(`   实际存储：${item.directory}（入口缺失或冲突，已回退）`)
     } else {
-      lines.push(`   目录入口：${item.directory}`)
-      if (item.homeDirectory && !samePath(item.homeDirectory, item.directory)) {
-        lines.push(`   实际存储：${item.homeDirectory}（读取按 sessionId 或任一目录路径均可）`)
-      }
+      lines.push(`   目录：${item.directory}`)
     }
-    if (item.tags.length > 0) lines.push(`   特征词条：${item.tags.join('、')}`)
+    if (item.tags.length > 0) lines.push(`   词条：${item.tags.join('、')}`)
     if (item.summary) lines.push(`   摘要：${item.summary}`)
   })
   return lines.join('\n')
@@ -246,13 +262,13 @@ function searchResultText(results, summary) {
 export function defineSmartWorkspaceTools({ store, getRuntime }) {
   const searchTool = {
     name: 'smart_workspace_search',
-    description: '在当前智能工作区的本地向量索引里筛选相关的历史工作区目录（由标题、摘要和每 N 轮提炼的特征词条编码）。当用户提到以往的项目/对话/工作区，或当前任务可能需要参考别的目录时，先调用它找到候选目录；不会读取任何文件。每条结果给出目录入口（经校验的根下友好路径；入口缺失或与用户目录冲突时回退为实际存储）与实际存储（.smart-workspace/homes/<sessionId> 物理目录），读取时 sessionId、directory 或 homeDirectory 均可使用。随后只对最相关的一两个目录调用 smart_workspace_read。',
+    description: '在本地向量索引中筛选与 query 相关的历史工作区（标题、摘要、特征词条）。仅当用户提到以往项目/对话，或任务可能参考别的目录时调用；只查索引、不读文件。结果含 sessionId、标题、目录、词条与摘要；确认需要后再用 smart_workspace_read 只读最相关的 1–2 个。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        query: { type: 'string', description: '要查找的主题、关键词或问题描述；中英文均可。' },
-        topK: { type: 'integer', minimum: 1, maximum: 8, description: '返回的候选目录数量，默认 4。' },
+        query: { type: 'string', description: '查找主题、关键词或问题；中英文均可。' },
+        topK: { type: 'integer', minimum: 1, maximum: 8, description: '候选数量，默认 4。' },
       },
       required: ['query'],
     },
@@ -308,14 +324,14 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
 
   const readTool = {
     name: 'smart_workspace_read',
-    description: '只读地查看某个工作区目录里的文件（仅该目录第一层的文本文件，不递归子目录，最多返回设置的字符预算）。目标可以是智能工作区根目录的直接子目录（标题目录）、搜索结果的 directory / homeDirectory（.smart-workspace/homes/<sessionId>），或直接传 sessionId。通常先用 smart_workspace_search 找到目录，再只读取真正需要的目录；不要把它当文件浏览器反复遍历。',
+    description: '只读查看一个工作区的首层文本文件（不递归，受 maxChars 预算限制）。通常先用 smart_workspace_search 找到候选，再传 sessionId 读取最相关的 1–2 个；不要遍历目录。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        directory: { type: 'string', description: '目标目录：可传搜索结果的 directory（标题目录）、homeDirectory（homes/<sessionId> 物理目录）、根目录下的目录名，或 homes/<sessionId> 相对路径。' },
-        sessionId: { type: 'string', description: '也可直接传搜索结果的 sessionId；即使根下标题链接缺失，也会读取该会话的受管 home。' },
-        maxChars: { type: 'integer', minimum: 500, maximum: 16000, description: '本次最多返回的字符数；默认使用插件设置（通常 4000）。' },
+        directory: { type: 'string', description: '目标目录：搜索结果里的 directory、homes/<sessionId>、根目录子目录名或 sessionId。' },
+        sessionId: { type: 'string', description: '优先传搜索结果的 sessionId；标题目录缺失时仍读取该会话的受管 home。' },
+        maxChars: { type: 'integer', minimum: 500, maximum: 16000, description: '本次读取字符上限；默认取插件设置（通常 4000）。' },
       },
     },
     output: {
@@ -334,8 +350,7 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
       },
       render(_args, value) {
         if (!value.ok) return [{ type: 'text', text: value.summary }]
-        let header = `${value.summary}\n目录：${value.directory}`
-        if (value.homeDirectory && !samePath(value.homeDirectory, value.directory)) header += `\n实际目录：${value.homeDirectory}`
+        const header = `${value.summary}\n目录：${value.directory}`
         return [{ type: 'text', text: value.content ? `${header}\n${value.content}` : `${header}\n（目录内没有可读取的文本文件。）` }]
       },
     },

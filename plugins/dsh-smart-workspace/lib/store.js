@@ -112,6 +112,8 @@ export class SmartWorkspaceStore {
     this._writeChain = Promise.resolve()
     this._pendingWrite = null
     this._closed = false
+    // 工作区向量缓存：只有聚合文本变化时才重新 embed，会话模型/状态等元数据更新不触发重算。
+    this._workspaceVectorCache = new Map()
   }
 
   async load() {
@@ -196,7 +198,14 @@ export class SmartWorkspaceStore {
       for (const session of Object.values(workspace.sessions)) {
         parts.push(session.title, session.summary, session.tags.join(' '))
       }
-      workspace.vector = embedText(parts.filter(Boolean).join('\n'))
+      const source = parts.filter(Boolean).join('\n')
+      const cached = this._workspaceVectorCache.get(workspace.workspaceId)
+      if (cached && cached.source === source) {
+        workspace.vector = cached.vector
+      } else {
+        workspace.vector = embedText(source)
+        this._workspaceVectorCache.set(workspace.workspaceId, { source, vector: workspace.vector })
+      }
     }
     this.state.workspaces = workspaces
   }

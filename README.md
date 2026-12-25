@@ -2,9 +2,9 @@
 
 > 面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai) 的原生插件：让工作区按对话主题自动生长——**首轮生成摘要标题、同名目录并切换工作目录；每 N 轮提炼特征词条；用本地向量索引按需查阅其他目录**。
 
-当前版本 **0.2.7**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题。**0.2.7 修复「索引给出根下标题入口，但入口缺失/冲突时路径失效或指向错误目录」的问题：严格校验入口确为该会话受管 home 的链接，缺失或同名冲突时搜索/工具/状态安全回退到真实 home（绝不覆盖用户目录），并在原生卡片新增「在资源管理器中打开」「复制完整路径」，让深度隐藏的产物真正能用资源管理器找到。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
+当前版本 **0.2.8**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题；0.2.7 严格校验根下标题入口并在缺失/冲突时安全回退真实 home，新增「在资源管理器中打开」「复制完整路径」。**0.2.8 聚焦模型 Token 使用与本地性能：标题只发送首条用户消息与末条助手回答，词条只取最近两轮，提示词/工具描述/结果文本更紧凑，输出上限与超时同步收紧；会话向量、工作区聚合向量均复用缓存，检索只做内存排序，目录可读性检查移到 topK 补全。功能语义、状态结构、读取范围保持不变。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
 
-发布页：[GitHub Releases · v0.2.7](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.7)（独立安装包与校验和随 Release 发布）。
+发布页：[GitHub Releases · v0.2.8](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.8)（独立安装包与校验和随 Release 发布）。
 
 ![配置卡片（0.2.7，Apple Liquid Glass）](docs/screenshots/config.png)
 
@@ -25,14 +25,14 @@
 
 ## 需求对照
 
-| 你的要求 | 0.2.7 的实现 | 验证情况 |
+| 你的要求 | 0.2.8 的实现 | 验证情况 |
 | --- | --- | --- |
 | 工作区选择器里有「智能工作区」 | 用原生 `workspaceRegistry` 登记根目录为真实 DSH 工作区，出现在原生工作区列表，不是伪造的菜单项 | 端到端通过 |
 | 新对话自动总结摘要标题 | 首轮完成后，用当前对话模型（或单独配置的模型）生成标题与摘要，再通过原生 `sessionTitle.rename` 写入 | 真实模型端到端通过 |
 | 在设定根目录下建同名目录并切换工作目录 | 会话从创建起拥有物理 home；首轮后根目录出现「标题」同名目录链接指向 home，并通过原生 `workingDirectory.set` 切到该链接。索引同时保存目录入口与实际存储；入口缺失/同名冲突时只读回退真实 home，用户可点「在资源管理器中打开」按需自愈入口 | 真实模型端到端通过；空壳目录、homes 可读性、入口缺失/冲突回退均已回归 |
 | 每一定轮数提炼 1–2 个特征词条并存入插件后端 | 默认每 3 个完整用户轮次提炼 1–2 个词条，写入 `~/.dsh/smart-workspace/state.json`，按「工作区 × 模型 × 会话」聚合 | 真实模型端到端通过 |
 | 本地小向量模型标记、实时查阅 | 内置 384 维离线向量模型 `hash-ngram-v1`，即时索引标题、摘要和词条；配置卡片里可实时检索 | 检索与界面通过；见下方「关于向量模型」 |
-| 需要时筛选并读取其他工作区，无需持续读子目录、不多耗 token | 系统提示引导模型先 `smart_workspace_search`（只查索引不读文件，结果给出「目录入口」「实际存储」与 `entryAvailable`），确认需要后再 `smart_workspace_read`（`sessionId` / `homeDirectory` / `directory` 均可定位）；只读目标目录**第一层**文本，有字符预算、不递归、不监听 | 三轮端到端中模型实际调用两工具；0.2.7 入口缺失/冲突自动回退；深层文件未泄露 |
+| 需要时筛选并读取其他工作区，无需持续读子目录、不多耗 token | 系统提示引导模型先 `smart_workspace_search`（只查索引不读文件，结果给出「目录入口」「实际存储」与 `entryAvailable`），确认需要后再 `smart_workspace_read`（`sessionId` / `homeDirectory` / `directory` 均可定位）；只读目标目录**第一层**文本，有字符预算、不递归、不监听。0.2.8 进一步压缩系统引导/工具描述/结果文本，标题只带首条用户消息+末条助手回答，词条只取最近两轮，并收紧输出上限 | 三轮端到端中模型实际调用两工具；0.2.7 入口缺失/冲突自动回退；深层文件未泄露；0.2.8 提示预算、截断与缓存失效由 61 项单测覆盖 |
 | 支持默认选中智能工作区 | 原生配置项 `defaultWorkspace` 默认开启；客户端轻量包装 `uiWorkspace.startSession`，只对「未指定工作区」的新会话生效 | 新会话默认显示「智能工作区」；开关即时生效 |
 | 组件采用 DSH 原生适配 | 原生工作区、原生会话标题、原生工作目录、原生配置表单（Schemastery volatile）、原生插件配置槽位卡片、原生工具和系统提示 | 配置卡片挂载、开关、保存表单、检索/读取均实测 |
 
@@ -61,6 +61,35 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 2. **搜索/工具/状态一致的只读回退**：新增 `resolveEntryDisplay` 与 `enrichSearchResults`，搜索接口、`smart_workspace_search` 结果、`/api/status` 最近会话都用同一套入口视图；入口缺失或冲突时 `directory` 回退真实 home、`entryAvailable=false`，模型不会再把失效旧路径当可读目录。展示本身不创建任何目录；只有用户点「在资源管理器中打开」或宿主补切 cwd 时，才按需自愈入口并再次校验。
 3. **资源管理器操作**：新增 `POST /smart-workspace/api/reveal`（同源、JSON、仅状态中已登记会话），后端解析目标后用参数数组调用系统文件管理器（Windows `explorer.exe` / macOS `open` / Linux `xdg-open`），不接受任意路径、不经 shell；卡片提供「在资源管理器中打开」「复制完整路径」，读取始终按 `sessionId` 落到受管 home 首层。
 4. **原生卡片**：最近会话、搜索结果与读取预览同时展示「目录入口」「实际存储」，回退时如实标明；E2E 25 项断言与 1440px / 1000px 目检通过。
+
+## Token 与性能优化（0.2.8）
+
+目标：减少每次标题/词条提炼的输入与输出、减少工具往返中的冗长文本、减少检索时的重复向量计算与文件系统探测；不改变标题/词条 JSON 契约、不删状态字段、不放宽读取边界。
+
+最后更新：2026-12-25（Asia/Shanghai）
+
+0.2.8 的改动集中在：
+
+- **标题输入**：不再发送最多 14000 字的多轮对话，只发送「首条真人消息（≤1800 字）+ 最后一条模型回答（≤2400 字）」，合计上限 4500 字；系统提示 298 → 230 字。基准 4 轮样例的用户提示 8320 → 1956 字（−76.5%），`maxTokens` 600 → 320，超时 45s → 30s。
+- **词条输入**：同一轮只解析一次会话事件，最近 4 轮 → 2 轮，合计上限 10000 → 4000 字、单条 2400 → 1400 字；系统提示 241 → 202 字。基准用户提示 8149 → 2992 字（−63.3%），`maxTokens` 240 → 160，超时 30s → 20s。
+- **工具上下文**：系统引导 357 → 215 字，两个工具的 schema 描述合计 800 → 503 字；搜索结果改为紧凑的 `标题｜相关度｜sessionId`、`目录：`/回退 `实际存储：`、`词条：`、`摘要：`，读取结果不再重复输出同路径的 `实际目录`（结构化 `homeDirectory` 仍保留）；回退/旧版不可读的提示保持明确。
+- **本地缓存**：`lib/tools.js` 按 store 缓存每个会话的索引文本与向量，标题/摘要/词条变化立即失效；`lib/store.js` 仅当工作区聚合文本变化时才重新向量化，模型等元数据更新不触发整库重算。
+- **检索关键路径**：旧版 `searchAreas` 对**全部**会话逐个 `existsSync`；现在排序阶段纯内存计算，`available/entryAvailable` 由 `enrichSearchResults` 只对 topK 结果做入口校验。工具、API 与卡片的返回字段不变，回退语义不变。
+
+同机基准（合成 150 个活跃会话、4 个查询循环 100 次；只用于同机对比，不是用户数据，也不代表端点延迟）：
+
+| 指标 | 0.2.7 | 0.2.8 |
+|---|---:|---:|
+| 标题系统提示 / 4 轮样例用户提示 | 298 / 8320 字 | 230 / 1956 字 |
+| 标题输出上限 / 超时 | 600 token / 45s | 320 token / 30s |
+| 词条系统提示 / 4 轮样例用户提示 | 241 / 8149 字 | 202 / 2992 字 |
+| 词条输出上限 / 超时 | 240 token / 30s | 160 token / 20s |
+| 系统使用引导 / 工具 schema 描述 | 357 / 800 字 | 215 / 503 字 |
+| 检索 100 次平均（纯排序） | 12.26 ms | 0.27 ms（约 45×） |
+| 检索 + top4 入口校验平均 | —（旧版在排序阶段已对全部会话 stat） | 1.24 ms（相对旧版纯检索约 10×） |
+| 工作区向量重建 200 次（冷 → 热） | 330.7 ms | 17.4 ms（约 19×） |
+
+说明：字数为 JS 字符数，实际 token 随分词与对话内容浮动；输入/输出上限与调用次数减少是主要收益。0.2.8 的自动化回归为 **61 / 61**（7 个测试文件），覆盖标题摘要截取、80 轮滚动窗口、输出上限、只提取最近两轮词条、向量缓存随内容失效、排序阶段不探测文件系统而 topK 阶段给可读性等；0.2.7 的 **25 / 25** 真实宿主端到端继续作为功能基线，0.2.8 未改 UI、路由、状态结构和读取边界。完整记录见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)。
 
 ## 真实端到端结果
 
@@ -98,9 +127,9 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 ## 安装
 
-仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.7.tgz](dist/dsh-smart-workspace-0.2.7.tgz)（75,502 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
+仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.8.tgz](dist/dsh-smart-workspace-0.2.8.tgz)（81,916 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
 
-也可以直接下载 [v0.2.7 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.7/dsh-smart-workspace-0.2.7.tgz)（75,502 字节，SHA-256 `d98beed42ca0bc00d3e00be7c4306460a0904503aacb6bd59a235e61b8872c58`，已从 Release 实际下载核对）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.7/SHA256SUMS)。这是 0.2.7 的最终源码与发布包；升级后需重启 DSH。
+也可以直接下载 [v0.2.8 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.8/dsh-smart-workspace-0.2.8.tgz)（81,916 字节，SHA-256 `b9170126c382a9a55019559833fb76eee557fd4b0c565b9c6d3127d443a50024`）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.8/SHA256SUMS)。这是 0.2.8 的最终源码与发布包；升级后需重启 DSH。
 
 1. 在 DSH 的「插件」页选择安装本地插件包（`.tgz`），指向上面的文件；也可以通过宿主插件管理器调用 `install_bundle`，`target` 填该 tgz 的绝对路径。
 2. 按 DSH 提示重载或重启宿主，使新的客户端与服务端模块生效。
@@ -110,8 +139,8 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 ```bash
 cd plugins/dsh-smart-workspace
-npm pack                    # 生成 dsh-smart-workspace-0.2.7.tgz
-npm test                    # 57 项单元测试
+npm pack                    # 生成 dsh-smart-workspace-0.2.8.tgz
+npm test                    # 61 项单元测试
 npm run check               # node --check
 ```
 
@@ -208,15 +237,15 @@ plugins/dsh-smart-workspace/
 │   ├── session-home.js      # 受管 home、标题目录链接、创建/复用策略、工作区成员挂回
 │   ├── reveal.js            # 目录入口严格校验、只读回退视图、三平台资源管理器打开
 │   ├── orchestrator.js      # 首轮标题→目录链接→cwd；每 N 轮词条；pending 重试
-│   ├── store.js             # state.json、聚合与即时向量索引
+│   ├── store.js             # state.json、聚合与工作区向量缓存
 │   ├── vector.js            # hash-ngram-v1 离线向量模型与排序
-│   ├── tools.js             # smart_workspace_search / smart_workspace_read；目录边界与首层读取
+│   ├── tools.js             # 检索/首层读取；会话向量缓存、目录边界与 topK 回退视图
 │   ├── llm.js               # 通过 DSH 原生 llm 服务准备/流式调用模型
-│   ├── transcript.js        # 从会话事件提取对话
-│   ├── prompts.js           # 标题摘要/词条提示词
+│   ├── transcript.js        # 从会话事件提取对话；滚动窗口、标题摘要截取与词条输入预算
+│   ├── prompts.js           # 精简的标题摘要/词条提示词
 │   ├── parsing.js           # 容错解析模型输出
 │   └── naming.js            # 标题/目录名清理、Windows 保留名、去重
-├── test/                    # 7 个测试文件，57 项 node:test 用例
+├── test/                    # 7 个测试文件，61 项 node:test 用例
 ├── locale/                  # 中英文元数据
 ├── docs/（仓库根）           # 真实运行截图
 ├── README.md / STATUS.md / CHANGELOG.md
@@ -259,7 +288,7 @@ plugins/dsh-smart-workspace/
 - **默认工作区依赖 DSH 客户端内部接口**：`uiWorkspace.startSession` 与工作区成员判定采用运行时幂等包装，不修改 DSH 源码；已在当前桌面版本验证，DSH 预览版后续升级可能改变内部 API，需要按版本复验。
 - 工作区根目录默认指向 `D:\\智能工作区`；如果同时把该目录作为本插件源码仓库使用，新对话生成的标题链接也会出现在仓库根目录下（`.gitignore` 不自动忽略它们）。建议实际使用时为根目录单独设置数据目录，或提交后自行归档。
 - 测试在隔离的 `smarte2e027` / `e2e-home027` 环境中运行；0.2.7 验收后的隔离宿主、测试会话、home 与标题链接均已清理，未触碰用户真实产物。`.research/` 仅为本机取证与备份，不随仓库发布。
-- 0.2.7 为单机版：`state.json` 是本地文件，不做多端同步与并发写入协调；同一 DSH_HOME 同时运行多个宿主写同一状态文件时以最后写入为准。
+- 0.2.8 为单机版：`state.json` 是本地文件，不做多端同步与并发写入协调；同一 DSH_HOME 同时运行多个宿主写同一状态文件时以最后写入为准。
 
 ## 调研：有没有现成的开源插件？
 
@@ -269,12 +298,12 @@ plugins/dsh-smart-workspace/
 
 ```bash
 cd plugins/dsh-smart-workspace
-npm test          # 57 pass / 0 fail
+npm test          # 61 pass / 0 fail
 npm run check     # 入口与客户端语法检查
 npm pack          # 重新生成安装包
 ```
 
-单元测试覆盖：配置解析与回退、标题/词条 JSON 容错解析、标题与目录清理和去重、对话提取、哈希向量与排序、状态持久化/旧索引重建、搜索与首层读取边界、工具 schema/预算/错误、首轮主流程、目录去重、LLM 失败兜底、cwd pending 重试、摘要模型覆盖、标签间隔/非法标签重试、旧会话/子代理/失败轮次忽略、启动前空草稿接管、受管 home 创建与标题链接、空白 home 草稿复用、重启成员挂回、旧状态回填真实 home、按 `sessionId`/实际目录/标题回退读取与越界拒绝、可用性标记与不再处理、入口严格校验/同名真实目录冲突不覆盖/仅打开时自愈/伪造 home 与越界链接被拒/搜索工具状态回退与资源管理器命令参数等。
+单元测试覆盖：配置解析与回退、标题/词条 JSON 容错解析、标题与目录清理和去重、对话提取（含长会话滚动窗口与标题摘要截取）、哈希向量与排序、状态持久化/旧索引重建、搜索与首层读取边界、工具 schema/预算/错误、首轮主流程、目录去重、LLM 失败兜底、cwd pending 重试、摘要模型覆盖、标签间隔/非法标签重试、旧会话/子代理/失败轮次忽略、启动前空草稿接管、受管 home 创建与标题链接、空白 home 草稿复用、重启成员挂回、旧状态回填真实 home、按 `sessionId`/实际目录/标题回退读取与越界拒绝、可用性标记与不再处理、入口严格校验/同名真实目录冲突不覆盖/仅打开时自愈/伪造 home 与越界链接被拒/搜索工具状态回退与资源管理器命令参数、提示词预算与输出上限、词条只取最近两轮、会话/工作区向量缓存及失效等。
 
 更细的验收记录与复验步骤见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)；版本变更见 [CHANGELOG.md](plugins/dsh-smart-workspace/CHANGELOG.md)。
 
