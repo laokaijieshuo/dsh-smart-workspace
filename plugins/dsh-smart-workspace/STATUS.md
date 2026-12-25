@@ -39,6 +39,14 @@
 - 新增/更新回归：标题只取首条用户 + 末条助手且截断安全；80 轮滚动窗口与旧 `slice` 等价；第 3 轮词条 prompt 不含第 1 轮内容；标题/词条输出上限；会话向量缓存随标题/摘要/词条变化立即失效；排序阶段不访问文件系统、topK 补全才标记 `available`；入口缺失/同名冲突/旧版不可读条目的回退与提示保持不变。
 - 0.2.7 的 25 / 25 真实宿主端到端结果继续作为功能基线；0.2.8 未改动 UI、路由、读取范围与状态结构。
 
+### 发布记录
+
+- 提交：`a47bc8c318d6e218b190d5f7d983004889ca188b`（`release: v0.2.8 token and performance optimization`）；标签 `v0.2.8` 已推送至 GitHub `main`。
+- GitHub Release：[v0.2.8 · Token 与本地性能优化](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.8)（release id `497410917`）。
+- 资产：`dsh-smart-workspace-0.2.8.tgz`（81,916 字节，24 个文件，asset id `941083670`）与 `SHA256SUMS`（101 字节，asset id `941084043`）；已从 Release 实际下载，与仓库安装包逐字节一致。
+- SHA-256：`b9170126c382a9a55019559833fb76eee557fd4b0c565b9c6d3127d443a50024`。
+- 桌面 profile 已通过原生 `plugin_manager.install_bundle` 安装 0.2.8（`application: applied`，pnpm 日志显示 `dsh-smart-workspace 0.2.7 → 0.2.8`）；已核对安装目录 `package.json` 为 0.2.8，含 `titleDigest`、工作区向量缓存与 topK 回退视图。桌面进程启动于安装之前，**需完全退出并重启 DSH** 后新宿主模块生效。
+
 ## v0.2.7 修复验收
 
 ### 根因与现场
