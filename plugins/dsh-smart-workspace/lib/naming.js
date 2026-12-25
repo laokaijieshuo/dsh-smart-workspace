@@ -43,6 +43,12 @@ export function cleanTitle(raw, options = {}) {
     }
   }
   title = collapseWhitespace(title).replace(/^[，。；：、,.!！?？;:]+/, '').replace(/[，。；：、,.!！?？;:*]+$/, '')
+  // 先剥掉外层句末标点后再处理一次成对引号/书名号，覆盖「“标题”。」「《标题》！」这类模型常见输出。
+  for (const [left, right] of [['"', '"'], ["'", "'"], ['“', '”'], ['‘', '’'], ['`', '`'], ['《', '》'], ['「', '」'], ['『', '』']]) {
+    if (title.startsWith(left) && title.endsWith(right) && title.length > left.length + right.length) {
+      title = title.slice(left.length, title.length - right.length)
+    }
+  }
   title = title.replace(/^[，。；：、,.!！?？;:]+/, '').trim()
   const chars = [...title]
   if (chars.length > maxLength) title = chars.slice(0, maxLength).join('').trim()

@@ -28,7 +28,12 @@ export async function canonicalPath(path) {
 export async function ensureSmartWorkspace(ctx, { root, title, defaultWorkspace = false }, logger = console) {
   const registry = ctx.workspaceRegistry
   if (!registry) throw new Error('workspaceRegistry 服务不可用')
-  await mkdir(root, { recursive: true })
+  try {
+    await mkdir(root, { recursive: true })
+  } catch (error) {
+    // 同名普通文件已存在时 mkdir 抛 EEXIST；留给下面统一的 stat 校验给出可读错误。
+    if (error?.code !== 'EEXIST') throw error
+  }
   const info = await stat(root)
   if (!info.isDirectory()) throw new Error(`智能工作区根目录不是文件夹：${root}`)
   const canonical = await canonicalPath(root)

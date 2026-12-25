@@ -1,13 +1,61 @@
 {
   "name": "dsh-smart-workspace",
-  "version": "0.1.0",
+  "version": "0.2.1",
+  "license": "MIT",
+  "author": "laokaijieshuo",
+  "homepage": "https://github.com/laokaijieshuo/dsh-smart-workspace#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/laokaijieshuo/dsh-smart-workspace.git"
+  },
+  "bugs": {
+    "url": "https://github.com/laokaijieshuo/dsh-smart-workspace/issues"
+  },
   "description": "智能工作区：DSH 原生工作区，自动生成对话标题/同名子目录并切换工作目录，每 N 轮提炼标签供本地向量按需检索",
   "type": "module",
   "main": "./index.js",
-  "exports": { ".": "./index.js", "./cordis.patch.yml": "./cordis.patch.yml", "./icon.svg": "./icon.svg", "./package.json": "./package.json" },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check client.js"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./icon.svg": "./icon.svg",
+    "./package.json": "./package.json"
+  },
   "icon": "./icon.svg",
-  "files": ["index.js", "lib", "cordis.patch.yml", "icon.svg", "README.md", "locale"],
-  "dependencies": { "@deepseek-ai/schemastery": "^3.19.0" },
-  "engines": { "dsh": ">=0.2.1-rc.3 <0.4.0-0" },
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "STATUS.md",
+    "LICENSE",
+    "locale"
+  ],
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0"
+  },
+  "engines": {
+    "dsh": ">=0.2.1-rc.3 <0.4.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
 }

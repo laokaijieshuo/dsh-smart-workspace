@@ -70,6 +70,10 @@ export async function resolveAreaDirectory(root, input, sessionDirectory) {
   else if (input) candidate = isAbsolute(input) ? input : join(realRoot, input)
   else throw new Error('请提供 directory（目录名或绝对路径）或 sessionId')
   candidate = resolve(candidate)
+  // 先做词法层校验：即使目标不存在，也直接告知「只允许直接子目录」，
+  // 不泄露根目录之外任意路径是否存在。
+  if (samePath(candidate, realRoot)) throw new Error('不能读取根目录本身，请选择一个子目录')
+  if (!samePath(dirname(candidate), realRoot)) throw new Error('只允许读取智能工作区根目录下的直接子目录')
   let realTarget
   try { realTarget = await realpath(candidate) } catch { throw new Error(`目标目录不存在：${candidate}`) }
   if (samePath(realTarget, realRoot)) throw new Error('不能读取根目录本身，请选择一个子目录')
@@ -165,13 +169,16 @@ export function defineSmartWorkspaceTools({ store, getRuntime }) {
             items: {
               type: 'object',
               additionalProperties: false,
-              required: ['title', 'directory', 'summary', 'tags', 'model', 'score'],
+              required: ['sessionId', 'workspaceId', 'title', 'directory', 'summary', 'tags', 'model', 'current', 'score'],
               properties: {
+                sessionId: { type: 'string' },
+                workspaceId: { type: 'string' },
                 title: { type: 'string' },
                 directory: { type: 'string' },
                 summary: { type: 'string' },
                 tags: { type: 'array', items: { type: 'string' } },
                 model: { type: 'string' },
+                current: { type: 'boolean' },
                 score: { type: 'number' },
               },
             },

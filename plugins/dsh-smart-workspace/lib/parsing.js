@@ -133,6 +133,14 @@ export function parseTagsResponse(raw, options = {}) {
   if (candidates.length === 0) {
     // 去掉字段名后按行/分隔符切分。
     const body = cleaned.replace(/^\s*\{?\s*["']?tags?["']?\s*[:：]\s*/i, '').replace(/[{}[\]]/g, ' ')
+    // 只有明确的列表形态（项目符号、编号、分隔符或“标签：”前缀）才按纯文本解析。
+    // 模型偶发回一句话（例如“抱歉，我无法总结”）时不应被当成标签，否则会污染索引并跳过重试。
+    const structured = /^\s*(?:标签|tags?|词条|keywords?)\s*[:：]/i.test(cleaned)
+      || /(^|\n)\s*(?:[-*•·]|\d+[.、)）])\s+/.test(body)
+      || /[、;；]/.test(body)
+      || /\r?\n/.test(body)
+      || (/[,，]/.test(body) && body.split(/[,，]/).filter((part) => part.trim()).length >= 3)
+    if (!structured) return []
     for (const line of body.split(/\r?\n|[,，、;；]/)) {
       const item = line.trim()
       if (item) candidates.push(item)

@@ -7,7 +7,7 @@ import z from '@deepseek-ai/schemastery'
 import { createConfigSchema, PLUGIN_NAME, readConfig } from './lib/config.js'
 import { SmartWorkspaceService } from './lib/orchestrator.js'
 import { SmartWorkspaceStore } from './lib/store.js'
-import { defineSmartWorkspaceTools } from './lib/tools.js'
+import { defineSmartWorkspaceTools, readArea, searchAreas } from './lib/tools.js'
 import { ensureSmartWorkspace } from './lib/workspace.js'
 
 export const name = PLUGIN_NAME
@@ -142,6 +142,30 @@ export async function apply(ctx, config) {
             serverTime: new Date().toISOString(),
             stateFile: store.filePath,
           })
+        }
+        // 供配置卡片做「实时查阅」：只返回索引匹配的目录，不读取文件内容。
+        if (path === '/api/search') {
+          const query = String(url.searchParams.get('q') || '').trim()
+          if (!query) return json(res, 400, { ok: false, error: '请先输入要查找的主题或关键词' })
+          const topK = Math.min(8, Math.max(1, Number(url.searchParams.get('topK')) || 4))
+          const results = searchAreas(store, query, {
+            topK,
+            currentSessionId: url.searchParams.get('sessionId') || '',
+          })
+          return json(res, 200, { ok: true, query, results })
+        }
+        // 供配置卡片按需读取某一个目标目录的首层文本（预算受设置约束，不递归子目录）。
+        if (path === '/api/read') {
+          const directory = String(url.searchParams.get('directory') || '').trim()
+          const sessionId = String(url.searchParams.get('sessionId') || '').trim()
+          if (!directory && !sessionId) return json(res, 400, { ok: false, error: '请指定要读取的目录' })
+          const configured = runtime.config.maxReadChars
+          const requested = Number(url.searchParams.get('maxChars'))
+          const budget = Number.isFinite(requested) && requested > 0
+            ? Math.min(configured, Math.floor(requested))
+            : configured
+          const area = await readArea(store, runtime.root, { directory, sessionId, maxChars: budget })
+          return json(res, 200, { ok: true, ...area })
         }
         return json(res, 404, { ok: false, error: 'not found' })
       } catch (error) {

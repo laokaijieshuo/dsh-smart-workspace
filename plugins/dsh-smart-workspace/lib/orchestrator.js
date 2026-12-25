@@ -43,7 +43,9 @@ export class SmartWorkspaceService {
   }
 
   start() {
-    this.offs.push(this.ctx.on('session/created', (session) => { this.handleCreated(session) }))
+    // 不在 session/created 时就落库：用户点「新会话」但还没发消息就离开时，
+    // 空草稿不应进入状态、也不该被当成「待处理」。等第一轮真正完成（有问有答）
+    // 再在 processTurn 里补记，状态始终只包含真实发生过的对话。
     this.offs.push(this.ctx.on('session/event', (session, event) => { this.handleEvent(session, event) }))
   }
 
@@ -54,13 +56,34 @@ export class SmartWorkspaceService {
     await Promise.allSettled([...this.queue.values()])
   }
 
-  /** 是否为不该介入的会话：种子会话、子代理/派生会话、插件启动前已存在的会话。 */
-  isIgnored(session) {
+  /** 等待当前已入队的会话任务全部完成（测试/关停前使用）。 */
+  async flush() {
+    await Promise.allSettled([...this.queue.values()])
+  }
+
+  /**
+   * 是否为不该介入的会话：种子会话、子代理/派生会话、插件启动前就已经开始对话的旧会话。
+   * 不能只看会话 ID / createdAt：DSH 的「新会话」会复用启动前留下的空草稿，
+   * 用户可能在插件启动后才在这份旧草稿里发出第一条消息，这种会话应当正常接管。
+   * 因此优先以第一条真人消息的时间判断（旧事件没有 time 时退回 createdAt）。
+   */
+  isIgnored(session, events = []) {
     const h = session?.header
     if (!h) return true
     if (h.isSeeded === true) return true
     if (h.origin === 'subagent' || h.parentSession || (h.delegationDepth ?? 0) > 0) return true
-    if (this.existingIds.has(h.id)) return true
+    let firstHumanTime = 0
+    if (Array.isArray(events)) {
+      for (const event of events) {
+        if (event?.type !== 'user/message') continue
+        const data = event.data
+        const message = data?.message ?? data
+        if (message?.source?.kind !== 'user') continue
+        const time = Number(event.time)
+        if (Number.isFinite(time) && time > 0) { firstHumanTime = time; break }
+      }
+    }
+    if (firstHumanTime > 0) return firstHumanTime < this.startedAt - 3000
     const created = Number(h.createdAt)
     if (!Number.isFinite(created) || created < this.startedAt - 3000) return true
     return false
@@ -70,21 +93,6 @@ export class SmartWorkspaceService {
   isInRoot(session) {
     const root = this.getRuntime().root
     return samePath(session?.header?.cwd, root)
-  }
-
-  async handleCreated(session) {
-    if (this.disposed) return
-    try {
-      if (this.isIgnored(session) || !this.isInRoot(session)) return
-      if (this.store.hasSession(session.header.id)) return
-      await this.store.trackSession({
-        id: session.header.id,
-        workspaceId: this.getRuntime().workspaceId,
-        createdAt: session.header.createdAt,
-      })
-    } catch (error) {
-      this.logger.warn?.(`[smart-workspace] 记录新会话失败：${errorText(error)}`)
-    }
   }
 
   handleEvent(session, event) {
@@ -125,8 +133,9 @@ export class SmartWorkspaceService {
     let entry = this.store.getSession(id)
 
     if (!entry) {
-      // 个别 blank 会话在 session/created 时 header.cwd 还没落定；首轮在这里补记。
-      if (this.isIgnored(session) || !this.isInRoot(session)) return
+      // 第一轮完成后才进入状态：空草稿不会留下 pending 记录。
+      const initialEvents = await session.readEvents()
+      if (this.isIgnored(session, initialEvents) || !this.isInRoot(session)) return
       entry = await this.store.trackSession({
         id, workspaceId: runtime.workspaceId, createdAt: session.header.createdAt,
       })
@@ -158,7 +167,7 @@ export class SmartWorkspaceService {
         let titleSource = 'fallback'
         if (route) {
           try {
-            const raw = await generateText({
+            const generated = await generateText({
               ctx: this.ctx,
               route,
               system: TITLE_SYSTEM,
@@ -171,6 +180,7 @@ export class SmartWorkspaceService {
               timeoutMs: 45000,
               purpose: 'smart-workspace-title',
             })
+            const raw = generated.text
             const parsed = parseTitle(raw, fallbackTitle)
             title = cleanTitle(parsed.title, { maxLength: 40, fallback: fallbackTitle }) || fallbackTitle
             summary = parsed.summary || ''
@@ -233,7 +243,7 @@ export class SmartWorkspaceService {
     const picked = recent.length > 0 ? recent : recentMessages(dialogue, 12)
     const text = dialogueToText(picked, { maxChars: 10000, maxMessageChars: 2400 })
     if (!text.trim()) return
-    const raw = await generateText({
+    const generated = await generateText({
       ctx: this.ctx,
       route,
       system: TAGS_SYSTEM,
@@ -248,6 +258,7 @@ export class SmartWorkspaceService {
       timeoutMs: 30000,
       purpose: 'smart-workspace-tags',
     })
+    const raw = generated.text
     const tags = parseTags(raw)
     if (tags.length === 0) throw new Error('模型没有返回可解析的词条')
     const added = this.store.addSessionTags(entry.id, tags, turn)
@@ -285,13 +296,17 @@ export class SmartWorkspaceService {
         workspaces: workspaces.length,
         tags: sessions.reduce((sum, s) => sum + (s.tags?.length ?? 0), 0),
       },
-      workspaces: workspaces.map((w) => ({
-        id: w.workspaceId,
-        title: w.title,
-        path: w.path,
-        sessions: w.sessions?.length ?? w.sessionIds?.length ?? 0,
-        tags: [...new Set((w.sessions ?? []).flatMap((s) => s.tags ?? []))].slice(0, 12),
-      })),
+      workspaces: workspaces.map((w) => {
+        // workspace.sessions 是对象索引；兼容旧的数组形态，避免把 map 当数组调用 flatMap。
+        const wsSessions = Array.isArray(w.sessions) ? w.sessions : Object.values(w.sessions ?? {})
+        return {
+          id: w.workspaceId,
+          title: w.title,
+          path: w.path,
+          sessions: wsSessions.length,
+          tags: [...new Set(wsSessions.flatMap((s) => s.tags ?? []))].slice(0, 12),
+        }
+      }),
       recentSessions: active
         .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
         .slice(0, 8)

@@ -3,6 +3,7 @@
 # 依赖与构建/打包产物
 node_modules/
 *.tgz
+!dist/dsh-smart-workspace-*.tgz
 *.log
 # 本地状态与临时文件
 .dsh/
