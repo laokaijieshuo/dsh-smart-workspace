@@ -1,4 +1,44 @@
-# 验收状态 · v0.2.1
+# 验收状态 · v0.2.2
+
+最后更新：2026-12-25（Asia/Shanghai）
+
+**结论：0.2.2 已完成 Apple Liquid Glass 界面重设计、隔离真实宿主预览回归、40 / 40 单元测试与 0.2.2 安装包构建；Host 逻辑与 0.2.1 保持一致。**
+
+## v0.2.2 界面重设计验收
+
+范围：仅 `client.js`（内联 CSS 与极少量标记/图标）以及版本号、文档、截图、安装包；`index.js` 与 `lib/` 未改动。
+
+环境：独立 `swdesign` profile（`--from-default-profile web`，共享真实模型配置），安装 `dist/dsh-smart-workspace-0.2.2.tgz`，Web 地址 `127.0.0.1:17920`。为检查真实数据外观，预览时临时注入本地已脱敏的 1 会话 / 2 词条测试状态；验收后恢复空 `state.json`，删除临时 `swdesign` profile、测试会话引用与临时预览目录。
+
+设计语言：**Apple Liquid Glass**（Google 风格未作为最终方案，避免引入额外字体或依赖）。空气感 mesh 背景 + 32px 连续圆角；半透明毛玻璃 hero；白色数据/内容层；墨色胶囊主按钮；`jade` 只用于正向状态与相关度、`ember` 只用于错误；系统字体栈 + 等宽数字；1000px 视口自适应；支持 `prefers-reduced-motion`。
+
+| 验收点 | 结果 |
+| --- | --- |
+| `npm run check`（index.js / client.js） | 通过 |
+| `npm test`（Host 未改动） | **40 pass / 0 fail** |
+| `npm pack` | 成功生成 `dist/dsh-smart-workspace-0.2.2.tgz`（22 个文件，包含 LICENSE/README/CHANGELOG/STATUS）；最终大小与 SHA-256 以仓库 `dist/SHA256SUMS` 为准 |
+| `.sw-card` 挂载于原生 `plugins.row.config` 槽位 | 通过；CARD_BOX `{x:380,y:0,width:960,height:1368.84}`（滚动后）；外框圆角 32px |
+| 样式令牌计算值 | 通过：hero `backdrop-filter: blur(24px) saturate(1.7)`；主按钮 `linear-gradient(...)`；输入圆角 12px；系统字体栈生效 |
+| 卡片内部无裁切 | 通过：card 高 1369px；hero 95、stats 84、facts 129、settings 590、search 166、recent 153、foot 40，加 padding/gap 合计一致；1440px 整页与 1000px 视口目检 |
+| 检索 `家庭记账工具 栗子账本` | 通过：1 条结果，相关度 0.72，显示摘要、标签、模型 |
+| 「读取首层」 | 通过：仅返回 `README.md`；`nested/secret.txt` 不在预览中 |
+| 默认工作区开关：开 → 关 → 开 | 通过：界面 `aria-checked` 与 `/api/status` 的 `config.defaultWorkspace` 同步为 false / true，最终 true |
+| 修改「每 N 轮提炼一次词条」3→2→保存 | 通过：API `tagInterval=2`，提示「设置已保存并即时生效。」；保存按钮仅脏时启用 |
+| 还原间隔为 3 | 通过：API `tagInterval=3` |
+| 键盘焦点 | 通过：Tab 从数值字段正常进入下一输入项，可见焦点样式 |
+| 浏览器控制台错误 | 0 条 |
+| 截图存档 | `docs/screenshots/config.png`（完整卡片）、`search.png`（检索结果）、`preview.png`（首层读取预览）、`smart-workspace-session.png`（0.2.1 三轮对话） |
+
+## v0.2.2 已知边界
+
+- 该版本只改客户端外观，未重新调用真实模型跑三轮；功能端到端沿用 0.2.1 验收结果。隔离宿主中验证的是同一安装包在真实 DSH 页面中的渲染、检索、读取与配置保存链路。
+- 视觉使用了现代 CSS（`backdrop-filter`、`color-mix`、渐变）；在不支持毛玻璃的旧 WebView 中会退化为不透明浅色表面，功能不受影响。
+- 默认工作区策略仍依赖当前 DSH 客户端内部 API `uiWorkspace.startSession`；DSH 升级后需复验。
+- 桌面 profile 通过 `plugin_manager.install_bundle` 升级到 0.2.2 安装包；若已打开页面仍显示旧样式，刷新页面或重启桌面端即可。
+
+---
+
+# 验收状态 · v0.2.1（历史记录）
 
 最后更新：2026-12-25（Asia/Shanghai）
 

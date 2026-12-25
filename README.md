@@ -2,15 +2,34 @@
 
 > 面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai) 的原生插件：让工作区按对话主题自动生长——**首轮生成摘要标题、同名子目录并切换工作目录；每 N 轮提炼特征词条；用本地向量索引按需查阅其他目录**。
 
-当前版本 **0.2.1**。已在真实 DSH 宿主完成三轮真实模型端到端与原生配置卡片验证；本仓库是个人实验项目，与 DeepSeek 官方无关。
+当前版本 **0.2.2**。0.2.1 已在真实 DSH 宿主完成三轮真实模型端到端验证；0.2.2 在保持后端、配置与数据格式兼容的前提下，用 **Apple Liquid Glass** 设计语言重做了原生配置卡片，并在真实宿主中完成界面与交互回归。本仓库是个人实验项目，与 DeepSeek 官方无关。
 
-发布页：[GitHub Releases · v0.2.1](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.1)
+发布页：[GitHub Releases · v0.2.2](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.2)
 
 ![配置卡片](docs/screenshots/config.png)
 
+> 配置卡片（0.2.2）：半透明毛玻璃标题栏、空气感 mesh 背景、白色内容层、墨色胶囊主按钮；下面的开关、表单、检索与最近会话都来自真实 DSH 宿主截图。
+
+## 界面设计（0.2.2）
+
+这一版只重做客户端的视觉与交互层，采用 **Apple Liquid Glass** 设计语言，未新增任何第三方前端依赖：
+
+- **表面**：32px 连续圆角的外层卡片使用极浅的 air-mesh 渐变；顶部 hero 是半透明毛玻璃（`backdrop-filter: blur(24px) saturate(1.7)`），并用一圈内描边和同心圆角把应用图标、运行状态与操作按钮收在同一层玻璃上。
+- **层次**：数据卡、信息列表、设置、检索、最近会话分别放在独立的白色内容层；弱文本、分组标签与细边线建立清晰次序，不再依赖大色块或重阴影。
+- **颜色与按钮**：全部使用 `#1d1d1f` 墨色系与中性灰；主操作是墨色渐变玻璃胶囊，次操作为白色玻璃胶囊；`jade` 只表示运行中、已启用与相关度，`ember` 只表示出错，不出现装饰性的蓝色。
+- **字体与数字**：`SF Pro / PingFang SC / Segoe UI / Microsoft YaHei` 系统字体栈；统计数字使用同宽数字（`tabular-nums`），防止刷新时跳动。
+- **检索**：搜索框、Top 范围与「检索」按钮合并为一条柔和胶囊；结果卡展示相关度、摘要、标签、模型与「读取首层」动作，读取预览用独立代码块呈现。
+- **自适应与可访问性**：在 1000px 视口下统计卡自动折为两列、表单单列；`prefers-reduced-motion` 下关闭过渡动画。原有 `aria-label`、`role="switch"`、按钮与字段文字保持不变，原有测试选择器全部可用。
+
+重设计后，在隔离的真实 DSH 宿主（`swdesign` profile，安装本版本 tgz）中：
+
+- **界面交互 10 / 10 项断言通过**：卡片挂载、Apple 样式令牌、检索命中 1 条、读取首层只返回 `README.md`、默认开关关闭/开启分别持久化、脏表单保存、保存后值落库、还原、键盘焦点可达；浏览器控制台无错误。
+- 1440px 与 1000px 视口逐张目检，无内容裁切；完整卡片、检索结果与首层预览均见下方截图。
+- Host 未改动，40 / 40 项单元测试继续通过；验收后已恢复空的 `state.json` 并清理临时 profile 与测试目录。
+
 ## 需求对照
 
-| 你的要求 | 0.2.1 的实现 | 验证情况 |
+| 你的要求 | 0.2.2 的实现 | 验证情况 |
 | --- | --- | --- |
 | 工作区选择器里有「智能工作区」 | 用原生 `workspaceRegistry` 登记根目录为真实 DSH 工作区，出现在原生工作区列表，不是伪造的菜单项 | 端到端通过 |
 | 新对话自动总结摘要标题 | 首轮完成后，用当前对话模型（或单独配置的模型）生成标题与摘要，再通过原生 `sessionTitle.rename` 写入 | 真实模型端到端通过 |
@@ -21,7 +40,9 @@
 | 支持默认选中智能工作区 | 原生配置项 `defaultWorkspace` 默认开启；客户端轻量包装 `uiWorkspace.startSession`，只对「未指定工作区」的新会话生效 | 新会话默认显示「智能工作区」；开关即时生效 |
 | 组件采用 DSH 原生适配 | 原生工作区、原生会话标题、原生工作目录、原生配置表单（Schemastery volatile）、原生插件配置槽位卡片、原生工具和系统提示 | 配置卡片挂载、开关、保存表单均实测 |
 
-## 真实端到端结果（2026-12-25）
+## 真实端到端结果
+
+### 0.2.1 功能验收（2026-12-25）
 
 在加载本插件的真实 DSH Web 宿主上，新建对话并完成 3 轮：
 
@@ -38,7 +59,7 @@
 
 ![三轮对话后的工作区](docs/screenshots/smart-workspace-session.png)
 
-同一版本还完成了：
+0.2.1 还完成了：
 
 - 单元测试 **40 / 40 通过**（`npm test`），语法检查通过；
 - 打包后在真实宿主中安装、启动并加载；
@@ -46,11 +67,11 @@
 - 实测默认工作区开关关闭/开启，后端 `config.defaultWorkspace` 与界面同步变化；
 - 实测把「每 N 轮提炼一次词条」从 3 改为 4、保存并恢复为 3，均即时生效。
 
-详细记录、已验证清单与限制见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)。
+0.2.2 在同样的真实宿主链路中只替换客户端，新增了上述 Apple Liquid Glass 界面与 10 项界面交互回归；完整记录、已验证清单与限制见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)。
 
 ## 安装
 
-仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.1.tgz](dist/dsh-smart-workspace-0.2.1.tgz)（约 47.1 KB、22 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
+仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.2.tgz](dist/dsh-smart-workspace-0.2.2.tgz)（52,175 字节、22 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
 
 1. 在 DSH 的「插件」页选择安装本地插件包（`.tgz`），指向上面的文件；也可以通过宿主插件管理器调用 `install_bundle`，`target` 填该 tgz 的绝对路径。
 2. 按 DSH 提示重载或重启宿主，使新的客户端与服务端模块生效。
@@ -60,7 +81,7 @@
 
 ```bash
 cd plugins/dsh-smart-workspace
-npm pack                    # 生成 dsh-smart-workspace-0.2.1.tgz
+npm pack                    # 生成 dsh-smart-workspace-0.2.2.tgz
 npm test                    # 40 项单元测试
 npm run check               # node --check
 ```
@@ -116,6 +137,8 @@ npm run check               # node --check
 - 按剩余字符预算截断；不会后台持续读取、监听或索引文件内容。
 
 ![实时检索与读取](docs/screenshots/search.png)
+
+![首层读取预览（0.2.2）](docs/screenshots/preview.png)
 
 ## 配置
 
@@ -199,8 +222,8 @@ plugins/dsh-smart-workspace/
 - 目录名会清理 Windows 非法字符与保留设备名，超长会截断，重名自动 `-2`、`-3`；标题与目录在极端情况下可能因去重而不完全一致。
 - 默认工作区策略依赖 DSH 客户端 `uiWorkspace.startSession` 的当前签名与 `plugins.row.config` 原生槽位；已在当前桌面版本验证，DSH 预览版后续升级可能改变内部 API，需要按版本复验。
 - 工作区根目录默认指向 `D:\智能工作区`；如果同时把该目录作为本插件源码仓库使用，新对话生成的子目录也会出现在仓库根目录下（`.gitignore` 不自动忽略它们）。建议实际使用时为根目录单独设置一个数据目录，或在生成的目录内提交完成后自行归档。
-- 桌面 profile 已通过 DSH 宿主 `plugin_manager.install_bundle` 从 `dist/dsh-smart-workspace-0.2.1.tgz` 升级到 0.2.1（`application: applied`）：宿主端已热加载并重建空的 `state.json`；如果侧栏/配置卡片尚未更新，刷新页面或重启桌面应用即可。完整真实模型端到端在隔离的临时 `smarttest` profile 中完成，验收后该测试 profile、测试会话与测试目录均已清理（备份仅在本机 `.research/`，不随仓库分发）。
-- 0.2.1 为单机版：`state.json` 是本地文件，不做多端同步与并发写入协调；同一 DSH_HOME 同时运行多个宿主写同一状态文件时以最后写入为准。
+- 桌面 profile 已通过 DSH 宿主 `plugin_manager.install_bundle` 从 `dist/dsh-smart-workspace-0.2.2.tgz` 升级到 0.2.2：宿主端已热加载；如果侧栏/配置卡片尚未更新，刷新页面或重启桌面应用即可。完整真实模型端到端在隔离的临时 `smarttest` profile 中完成，0.2.2 界面回归在临时 `swdesign` profile 中完成；验收后两个测试 profile、测试会话与测试目录均已清理（备份仅在本机 `.research/`，不随仓库分发）。
+- 0.2.2 为单机版：`state.json` 是本地文件，不做多端同步与并发写入协调；同一 DSH_HOME 同时运行多个宿主写同一状态文件时以最后写入为准。
 
 ## 调研：有没有现成的开源插件？
 
