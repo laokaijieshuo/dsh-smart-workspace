@@ -36,6 +36,13 @@
 - 默认工作区策略仍依赖当前 DSH 客户端内部 API `uiWorkspace.startSession`；DSH 升级后需复验。
 - 桌面 profile 通过 `plugin_manager.install_bundle` 升级到 0.2.2 安装包；若已打开页面仍显示旧样式，刷新页面或重启桌面端即可。
 
+## v0.2.2 发布记录
+
+- Git：提交 `e09b0d05b2aaa7870999256924d7c6b652130022` 推送到 `main`，附注标签 `v0.2.2` 已推送。
+- GitHub Release：<https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.2>（release id `497297924`，非草稿、非预发布，2026-12-25 20:23 Asia/Shanghai 创建）。
+- 安装包与截图随仓库提交：`dist/dsh-smart-workspace-0.2.2.tgz`、`dist/SHA256SUMS`、`docs/screenshots/*.png`。本机无法直连 `uploads.github.com`，因此该 Release 未附加独立资产，下载请走仓库 `main` 分支（与 v0.2.1 相同处理）。
+- 桌面 profile 安装记录：2026-12-25 20:21（Asia/Shanghai）通过 `plugin_manager.install_bundle` 安装 `D:/智能工作区/dist/dsh-smart-workspace-0.2.2.tgz`，返回 `application: applied`、`version: 0.2.2`；profile 内 `node_modules/dsh-smart-workspace/package.json` 版本与 Liquid Glass 客户端代码均已核对。
+
 ---
 
 # 验收状态 · v0.2.1（历史记录）
