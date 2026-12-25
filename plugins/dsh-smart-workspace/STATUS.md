@@ -39,7 +39,11 @@
 ### 构建与发布记录（0.2.6）
 
 - 安装包：`dist/dsh-smart-workspace-0.2.6.tgz`（23 个文件，不含 `node_modules`）；最终大小与 SHA-256 以仓库 `dist/SHA256SUMS`、本文件发布记录和 GitHub Release 资产为准。
-- Git 提交、标签、Release 资产与桌面 profile 安装结果在发布完成后记录。
+- 最终构建：**67,623 字节**、解包约 212.4 kB、23 个文件；SHA-256 `4d2ba5c7030cb9664e6faed1bff2180254553c79681f16522afb1e66d55fc4fa`（与 `dist/SHA256SUMS` 一致）。
+- Git：提交 `daaecb3f633abb883f7281fc6ecb6895f8ac60db`（`fix: index and read real session homes (v0.2.6)`）；附注标签 `v0.2.6`；`main` 与标签均已推送到 `origin`。
+- GitHub Release：[v0.2.6](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.6)，release id `497361279`，发布时间 `2026-12-25T13:38:43Z`。资产：`dsh-smart-workspace-0.2.6.tgz`（asset id `940816551`、67,623 字节）与 `SHA256SUMS`（asset id `940816888`、96 字节），状态均为 `uploaded`。
+- Release 下载复核：从上述 GitHub Release 实际下载 tgz 与 `SHA256SUMS`；下载包大小 **67,623 字节**，SHA-256 为 `4d2ba5c7030cb9664e6faed1bff2180254553c79681f16522afb1e66d55fc4fa`，与本地 `dist/` 构建和 Release 校验和一致。
+- 桌面 profile：已通过 `plugin_manager.install_bundle` 从 `D:/智能工作区/dist/dsh-smart-workspace-0.2.6.tgz` 安装 0.2.6（`application: applied`，`dsh-smart-workspace 0.2.5 → 0.2.6`）；`profiles/desktop/package.json` 与 `node_modules/dsh-smart-workspace/package.json` 均已确认 0.2.6，且安装后的 `lib/tools.js` 包含 `homeDirectory` / `titleDirectory` / `available` 实现。重启 DSH 后新的宿主与客户端模块完全加载。
 
 ## v0.2.5 修复验收
 
