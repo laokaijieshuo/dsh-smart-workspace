@@ -34,7 +34,14 @@
 
 ### 发布记录（0.2.11）
 
-待发布后回填。
+- **功能提交**：`19182f879e51e43bfd322e25e77b43325b581833`（`feat: make smart workspace a native sidebar panel (v0.2.11)`），已推送 `main` 并创建附注标签 `v0.2.11`（同 commit）。
+- **GitHub Release**：[v0.2.11 · 左侧主导航直达完整主面板](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.11)；Release id `497459688`，发布时间 `2026-12-25T15:35:03Z`。
+- **发布资产**（`uploaded`，已从 Release URL 下载并逐一复核）：
+  - `dsh-smart-workspace-0.2.11.tgz`：**101,524 字节**，24 个文件，SHA-256 `8f46f9137c05f6b2a1635c5876115af2ca9cf707b6af76229e3f3d692237a470`（asset id `941346186`）。
+  - `SHA256SUMS`：406 字节（含 0.2.8 / 0.2.9 / 0.2.10 / 0.2.11 校验和，asset id `941346795`）。
+  - 仓库 [dist/SHA256SUMS](../../dist/SHA256SUMS) 与 Release 的 `SHA256SUMS` 一致；仓库内 [dist/dsh-smart-workspace-0.2.11.tgz](../../dist/dsh-smart-workspace-0.2.11.tgz) 与下载件的 SHA-256 一致。
+- **真实宿主安装**：通过 `plugin_manager.install_bundle` 安装 `D:/智能工作区/dist/dsh-smart-workspace-0.2.11.tgz`，返回 `application: applied`、`version: 0.2.11`；desktop 宿主日志记录 `Plugin enable dsh-smart-workspace: applied ... version 0.2.11`（2026-12-25T15:36:35Z）。desktop profile 的 `node_modules/dsh-smart-workspace/package.json` 已是 `0.2.11`，`client.js` 为 62,781 字节并包含 `sidebar.panellist` / `sw-panel-page`，不再包含 `SidebarSmartWorkspaceButton` 或 `sidebar.footer.action`。**浏览器窗口刷新（或重启 DSH）后即可在左侧主导航第三项看到「智能工作区」星芒**；旧配置、旧会话、用户根目录产物均未改动，无需迁移。
+- **清理**：隔离 0.2.11 测试宿主与 `.research/e2e-home031`、`.research/e2e-031-root` 已停止/移除；`.research/` 仅保留验收脚本、日志与下载复核件（不入库）。发布记录提交见仓库 `main` 的后续 `docs:` 提交。
 
 ## v0.2.10 侧栏快捷入口验收
 
