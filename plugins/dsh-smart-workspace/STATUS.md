@@ -1,8 +1,42 @@
-# 验收状态 · v0.2.10
+# 验收状态 · v0.2.11
 
 最后更新：2026-12-25（Asia/Shanghai）
 
-**结论：0.2.10 新增侧栏快捷图标、原生组合包配置区与设置面板入口，后端零改动、功能语义不变。** 点击侧栏底部星芒图标，通过 DSH 官方 `pluginNavigation.openBundle` 打开本插件详情并滚动到完整配置卡片；「设置」面板也新增了带图标的「智能工作区」入口。61 / 61 单元测试保持通过，隔离 0.2.10 真实宿主 UI 验证通过。0.2.9 及更早的验收与发布记录保留在下方。
+**结论：0.2.11 把快捷入口从侧栏底部移到左侧主导航列表，与「插件」「自动化任务」同列；点击直接进入原生 `main` 主面板中的完整配置卡片，不再跳转插件详情。** 后端零改动，61 / 61 单元测试保持通过；全新隔离 0.2.11 真实宿主端到端 **22 / 22** 通过，UX 审查无阻断问题。0.2.10 及更早的验收与发布记录保留在下方。
+
+## v0.2.11 左侧主导航直达验收
+
+### 改动
+
+- `client.js`：移除 0.2.10 的 `sidebar.footer.action`（`SidebarSmartWorkspaceButton` / `SIDEBAR_CSS` / `scrollToBundleConfig` / `BUNDLE_CONFIG_SELECTOR` / `pluginNavigation.openBundle` 落页逻辑）；新增 `PANEL_ID = 'smart-workspace'`。
+- 注册原生 `sidebar.panellist` 项：`{ id: PANEL_ID, order: 20, label: () => WORKSPACE_TITLE }`，图标组件 `SmartWorkspaceNavIcon` 沿用同一枚星芒，随侧栏展开/折叠接收原生 `size` 适配；位于「自动化任务」（order 10）之后、内置「更多」之前。运行时观测顺序为「插件 / 自动化任务 / 智能工作区 / 更多」。
+- 注册原生 `main` 槽位：`ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID }, SmartWorkspacePanel))`。`SmartWorkspacePanel` 输出 `sw-panel-page > sw-panel-scroll > sw-panel-content > Card`；面板由 DSH 原生 `layout.selectPanel('smart-workspace')` 切换，导航按钮自带 `aria-current="page"`。
+- 主面板样式：背景沿用 DSH 原生 `--dsw-alias-bg-base` 回退令牌；卡片上限 960px，左右边距 `clamp(24px, 4vw, 48px)`，纵向滚动由 `.sw-panel-scroll` 承担，页面高度跟随视口；视口 ≤767px 时边距收窄到 20px；卡片自身 ≤720px/≤440px 的既有响应式规则不变。
+- 兼容入口保持：`plugins.bundle.config`、`plugins.row.config`、`settings.section` + `settings.section.icon` 继续注册并挂载同一 `Card`，不占 `settings.notice` 等 single 槽位；同一页仍只渲染一张卡片。`lib/`、`index.js`、依赖、工具 schema、状态结构、模型流程与读取范围未改；`package.json` 0.2.10 → 0.2.11。
+
+### 真实宿主验证（隔离 profile `smarte2e031`，端口 17926，0.2.11 tgz，DSH 0.3.0-rc.3）
+
+自动化脚本：`.research/test-runner/e2e-031.mjs`；日志 `.research/e2e-031-run.log`；结果 `.research/e2e-031-summary.json`。**22 / 22 PASS**。
+
+- 1440×1000 展开侧栏：`nav button[aria-label]` 主导航为 `插件 / 自动化任务 / 智能工作区 / 更多`；「智能工作区」为第 3 项且可见；`.sw-sidebtn` 数量 0（0.2.10 底部图标已移除）。
+- 点击「智能工作区」：`.sw-panel-page` 唯一且 `{x:280,y:0,width:1160,height:1000}`，铺满主内容区；`.sw-card` 唯一且可见，`{x:377.5,y:28,width:960,height:1221.84}`，`scrollWidth == clientWidth == 960`、`scrollHeight == clientHeight == 1222`；导航项 `aria-current="page"`；页面未进入插件详情。
+- 主面板滚动与交互：`.sw-panel-scroll` 可从 `scrollTop=0` 滚到 298（`scrollHeight 1298 / clientHeight 1000`），无横向溢出；页尾说明完整可见；在卡片检索框输入关键词点击「检索」，正确渲染「没有找到足够相关的目录…」空结果提示。
+- 兼容入口：账号菜单 →「设置」→「智能工作区」可打开同一卡片，设置弹层内卡片 1 张、无溢出；插件详情页 `.sw-bundle-config` 1 个且其中 `.sw-card` 1 张；点击组件行后 `.sw-card` 仍 1 张且 `.sw-bundle-config` 为 0；从插件页再点主导航可回到主面板且滚动位置归零。
+- 1000×900 窄窗：侧栏折叠为 72px 图标栏，「智能工作区」星芒位于主导航第 3 项（约 y=210）可见、可点击；点击后卡片 `{x:96,y:28,width:859}` 自适应，`scrollWidth == clientWidth`；点击左上角展开侧栏后卡片 `{x:320,y:28,width:635}` 同样无横向溢出。
+- 浏览器控制台无插件告警或错误（仅测试宿主未登录 DeepSeek 账号的 `account read failed` 背景日志，与插件无关）。**未登录凭据**的隔离宿主用于 UI 测试；后端标题/词条/检索功能属于 0.2.7–0.2.8 已验收范围、本次零改动，未重复消耗模型调用。
+- 真实截图（0.2.11）：`docs/screenshots/sidebar-home.png`（主导航首页）、`sidebar-panel.png`（点击后的完整主面板）、`sidebar-narrow.png`（1000px 折叠导航）、`sidebar-expanded.png`（1000px 展开侧栏）、`settings-section.png`（原生设置节）；卡片检索/预览/配置截图仍沿用 0.2.7 真实产物（后端未变）。
+- UX 审查（独立 subagent 只读查看上述真实截图）：位置与星芒图标合理、选中态清晰；1440px 内容居中/层级清楚；滚动到底检索区与页尾完整；1000px 折叠与展开无横向溢出或错位；与原生侧栏/插件页风格一致；**无阻断问题**。仅提到页尾长路径换行略生硬，属非阻断小瑕疵。
+
+### 自动化与打包
+
+- `npm test`：**61 pass / 0 fail**（7 个测试文件，后端未改）；`npm run check`（`node --check index.js && node --check client.js`）通过。
+- `npm pack`：最终安装包 `dist/dsh-smart-workspace-0.2.11.tgz`（见文末 0.2.11 发布记录）。
+
+### 发布记录（0.2.11）
+
+待发布后回填。
+
+## v0.2.10 侧栏快捷入口验收
 
 ## v0.2.10 侧栏快捷入口验收
 

@@ -2,6 +2,20 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.11] — 2026-12-25
+
+把快捷入口从侧栏底部移到左侧主导航，并让点击直接进入完整设置界面；后端零改动。
+
+- **左侧主导航列表项**：移除 0.2.10 的 `sidebar.footer.action` 底部悬浮图标，改为原生 `sidebar.panellist` 面板项：key / id 为 `smart-workspace`，位于「自动化任务」之后、「更多」之前，标签「智能工作区」，图标沿用与卡片 hero 同源的墨色星芒。展开侧栏时显示完整图标 + 文字行，侧栏折叠为图标栏时显示星芒，并沿用原生导航项的悬停与选中行为（`aria-current="page"`）。
+- **点击直接进入完整设置（不再跳转插件详情）**：通过原生 `main` 槽位注册以 `smart-workspace` 为 key 的主面板，由 `layout.selectPanel('smart-workspace')` 原生切换；面板内是一张自适应、可独立滚动的完整配置卡片（最大宽 960px、左右随视口收缩），所有表单、开关、检索、首层预览与最近会话交互保持原样。
+- **保留兼容入口**：`settings.section` + `settings.section.icon`（设置 → 智能工作区）、`plugins.bundle.config`（插件详情组合包配置区）与 `plugins.row.config`（组件行）继续保留，快捷键入口改动不占用 `settings.notice` 等 single 槽位。三处兼容入口与主导航挂载同一张卡片组件，但同一页面不会重复渲染。
+- 仅改 `client.js` 与版本号；`lib/`、`index.js`、工具 schema、状态结构、模型流程与读取边界均未改。
+
+### 验证
+
+- `npm test`：**61 / 61** 通过（7 个测试文件，后端未改）；`npm run check` / `node --check client.js` 通过。
+- 全新隔离 0.2.11 真实宿主端到端 **22 / 22** 通过：主导航顺序为「插件 / 自动化任务 / 智能工作区 / 更多」，底部 .sw-sidebtn 已移除；点击后直接进入 main 面板（唯一卡片宽 960、顶部 28px、`scrollWidth == clientWidth`）、可纵向下滚到底并完成检索交互；导航项 `aria-current="page"`；设置节、插件详情组合包配置区、组件行页各只渲染 1 张卡片且无重复；1000px 折叠与展开侧栏下均可见、可点击且无横向溢出；控制台无插件告警或错误。
+
 ## [0.2.10] — 2026-12-25
 
 新增侧栏快捷入口与原生设置页，不改模型流程、状态结构、工具 schema 与读取范围；后端零改动。
