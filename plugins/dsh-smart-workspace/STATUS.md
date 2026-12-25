@@ -85,7 +85,7 @@
 
 ## 发布记录
 
-- Git 仓库：<https://github.com/laokaijieshuo/dsh-smart-workspace>，分支 `main`；本版本以 `v0.2.1` 标签与 [GitHub Release](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.1) 发布，安装包作为 Release 资产上传。
+- Git 仓库：<https://github.com/laokaijieshuo/dsh-smart-workspace>，分支 `main`；本版本以 `v0.2.1` 标签与 [GitHub Release](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.1) 发布。安装包已随仓库提交在 `dist/dsh-smart-workspace-0.2.1.tgz`，可直接从仓库下载；该 Release 未附加独立资产（本机网络无法直连上传域名，已如实记录）。
 - 桌面 profile：2026-12-25 18:30（Asia/Shanghai）通过 `plugin_manager.install_bundle` 安装仓库 `dist/dsh-smart-workspace-0.2.1.tgz`，版本 0.2.1，结果 `application: applied`。运行中的桌面宿主随后热加载后端并新建空的 `~/.dsh/smart-workspace/state.json`（18:30:54）；若桌面窗口尚未显示新卡片，刷新页面或重启应用即可。
 - 清理记录：4 个测试会话、测试子目录 `D:\智能工作区\栗子账本第一版方案`、旧状态文件与测试 profile 均已从活动数据中移出；`~/.dsh/profiles/smarttest` 已移除，备份在本机 `.research/test-cleanup-backup/`，不随仓库分发。
 - 安装包不包含 `node_modules`；依赖 `@deepseek-ai/schemastery` 由宿主提供。
