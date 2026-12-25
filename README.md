@@ -73,6 +73,8 @@
 
 仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.2.tgz](dist/dsh-smart-workspace-0.2.2.tgz)（52,175 字节、22 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
 
+也可以直接从 [v0.2.2 Release 资产](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.2) 下载 `dsh-smart-workspace-0.2.2.tgz` 与 `SHA256SUMS`。
+
 1. 在 DSH 的「插件」页选择安装本地插件包（`.tgz`），指向上面的文件；也可以通过宿主插件管理器调用 `install_bundle`，`target` 填该 tgz 的绝对路径。
 2. 按 DSH 提示重载或重启宿主，使新的客户端与服务端模块生效。
 3. 打开「插件 → dsh-smart-workspace」，点击「包含的组件」里的 `smart-workspace` 子行，即可看到原生配置槽位中的「智能工作区」卡片。

@@ -40,7 +40,8 @@
 
 - Git：提交 `e09b0d05b2aaa7870999256924d7c6b652130022` 推送到 `main`，附注标签 `v0.2.2` 已推送。
 - GitHub Release：<https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.2>（release id `497297924`，非草稿、非预发布，2026-12-25 20:23 Asia/Shanghai 创建）。
-- 安装包与截图随仓库提交：`dist/dsh-smart-workspace-0.2.2.tgz`、`dist/SHA256SUMS`、`docs/screenshots/*.png`。本机无法直连 `uploads.github.com`，因此该 Release 未附加独立资产，下载请走仓库 `main` 分支（与 v0.2.1 相同处理）。
+- Release 独立资产已上传（均 `state=uploaded`）：[dsh-smart-workspace-0.2.2.tgz](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.2/dsh-smart-workspace-0.2.2.tgz)（52,175 字节）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.2/SHA256SUMS)（192 字节）。已从 Release 实际下载并核对，SHA-256 与仓库包一致：`72d8e0042268bff18ceea2aaeb2b12936b11451768683e2ec596724e882b0602`。
+- 安装包与截图同时随仓库提交：`dist/dsh-smart-workspace-0.2.2.tgz`、`dist/SHA256SUMS`、`docs/screenshots/*.png`。v0.2.1 Release 当时因上传域名不可达未附独立资产（保留历史记录）。
 - 桌面 profile 安装记录：2026-12-25 20:21（Asia/Shanghai）通过 `plugin_manager.install_bundle` 安装 `D:/智能工作区/dist/dsh-smart-workspace-0.2.2.tgz`，返回 `application: applied`、`version: 0.2.2`；profile 内 `node_modules/dsh-smart-workspace/package.json` 版本与 Liquid Glass 客户端代码均已核对。
 
 ---
