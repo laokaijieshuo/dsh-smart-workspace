@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lstat, mkdtemp, mkdir, writeFile, rm, stat } from 'node:fs/promises'
+import { lstat, mkdtemp, mkdir, readFile, readdir, writeFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SmartWorkspaceService } from '../lib/orchestrator.js'
@@ -573,4 +573,61 @@ test('旧状态回填 home：v0.2.5 的 active 记录补全物理 home，标题�
   assert.ok(samePath(linked.directory, titleDir))
   assert.ok(samePath(linked.homeDirectory, home))
   assert.deepEqual(linked.files, ['page-01.svg'])
+})
+
+test('删除索引：只移出索引与统计，真实标题目录/home/文件保留，继续对话不重新收录也不重复建目录', async (t) => {
+  const h = await makeHarness(t, {
+    responses: [TITLE_REPLY, '{"tags":["栗子账本","数据导入"]}'],
+    config: { tagInterval: 1 },
+  })
+  const { root, store, service, calls } = h
+  const id = 's-del'
+  const home = await ensureSessionHome(root, id)
+  const session = h.createSession(id, { cwd: home })
+  await writeFile(join(home, 'first-turn.md'), '# 第一轮产物\n标题生成前写入。', 'utf8')
+
+  await h.finishTurn(session, h.pushTurn(session, 1, {
+    user: '帮我设计一个栗子账本，要能导入账单并自动分类。', assistant: '可以，先设计三张表，再实现账单导入。',
+  }))
+  const entry = store.getSession(id)
+  const titleDir = join(root, '栗子账本第一版方案')
+  assert.equal(entry.directory, titleDir)
+  assert.equal(entry.home, home)
+  assert.equal(entry.indexed, true)
+  assert.equal(entry.tags.length, 2)
+  assert.equal(calls.llm.length, 2, '首轮标题 + 词条（间隔 1）')
+  assert.equal((await lstat(titleDir)).isSymbolicLink(), true)
+  assert.equal(searchAreas(store, '栗子账本 数据导入', { topK: 4 }).some((item) => item.sessionId === id), true)
+  assert.equal(service.getStatus().recentSessions.length, 1)
+  assert.equal(service.getStatus().totals.sessions, 1)
+  assert.equal(service.getStatus().totals.tags, 2)
+
+  // 删除索引：只动后端索引，不碰文件系统。
+  store.forgetSession(id)
+  await store.flush()
+  const status = service.getStatus()
+  assert.equal(status.totals.sessions, 0)
+  assert.equal(status.totals.activeSessions, 0)
+  assert.equal(status.totals.tags, 0)
+  assert.equal(status.totals.workspaces, 0)
+  assert.equal(status.recentSessions.length, 0)
+  assert.equal(status.pending.length, 0)
+  assert.equal(searchAreas(store, '栗子账本 数据导入', { topK: 4 }).some((item) => item.sessionId === id), false)
+  assert.equal((await lstat(titleDir)).isSymbolicLink(), true, '标题目录链接仍在')
+  assert.equal(await readFile(join(titleDir, 'first-turn.md'), 'utf8'), '# 第一轮产物\n标题生成前写入。')
+  assert.equal((await stat(home)).isDirectory(), true, '物理 home 仍在')
+
+  // 继续对话：不调用模型、不重新收录、不重复生成 -2 目录。
+  const llmCallsBefore = calls.llm.length
+  await h.finishTurn(session, h.pushTurn(session, 2, {
+    user: '再加一个月度统计页。', assistant: '好的，月度统计页包含趋势与分类占比。',
+  }))
+  assert.equal(calls.llm.length, llmCallsBefore, '已删除索引的会话不再触发标题/词条模型调用')
+  assert.equal(store.getSession(id).indexed, false)
+  assert.equal(store.getSession(id).directory, titleDir)
+  assert.deepEqual(store.getSession(id).tags, [])
+  assert.equal(searchAreas(store, '月度统计 栗子账本', { topK: 4 }).length, 0)
+  assert.deepEqual((await readdir(root)).filter((name) => name.includes('栗子账本')), ['栗子账本第一版方案'], '不会重复创建 -2 目录')
+  assert.equal(service.getStatus().recentSessions.length, 0)
+  assert.equal(service.getStatus().totals.sessions, 0)
 })

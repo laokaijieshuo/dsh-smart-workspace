@@ -2,9 +2,9 @@
 
 > 面向 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai) 的原生插件：让工作区按对话主题自动生长——**首轮生成摘要标题、同名目录并切换工作目录；每 N 轮提炼特征词条；用本地向量索引按需查阅其他目录**。
 
-当前版本 **0.2.11**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题；0.2.7 严格校验根下标题入口并在缺失/冲突时安全回退真实 home，新增「在资源管理器中打开」「复制完整路径」。0.2.8 聚焦模型 Token 使用与本地性能，0.2.9 将许可证由 MIT 收紧为 AGPL-3.0-only，0.2.10 新增侧栏快捷入口与原生设置节。**0.2.11 把快捷入口改为左侧主导航列表项：与「插件」「自动化任务」同列（在「自动化任务」之后、「更多」之前），点击直接进入原生 `main` 面板里的完整配置卡片，不再使用底部悬浮图标，也不再跳转插件详情；后端、模型流程、状态结构与读取范围不变。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
+当前版本 **0.2.12**。0.2.1 完成真实 DSH 宿主三轮功能验收，0.2.2 用 **Apple Liquid Glass** 重做原生配置卡片；0.2.3–0.2.5 让每个会话从首轮起就落在专属物理 home，根下标题路径是指向同一 home 的目录链接，解决首轮产物与索引目录错位；0.2.6 修复了「搜索命中历史对话，却读不到 homes 下真实产物」的问题；0.2.7 严格校验根下标题入口并在缺失/冲突时安全回退真实 home，新增「在资源管理器中打开」「复制完整路径」。0.2.8 聚焦模型 Token 使用与本地性能，0.2.9 将许可证由 MIT 收紧为 AGPL-3.0-only，0.2.10 新增侧栏快捷入口与原生设置节，0.2.11 把快捷入口改为左侧主导航列表项并直达原生 `main` 面板里的完整配置卡片。**0.2.12 在检索结果与「最近沉淀的会话」每行右侧新增带垃圾桶图标的「删除索引」按钮：先就地二次确认，确认后只清掉该会话的本地向量索引、摘要/词条与最近会话记录，不删除任何真实文件夹（根下目录入口、受管 home 与文件原样保留）。** 本仓库是个人实验项目，与 DeepSeek 官方无关。
 
-发布页：[GitHub Releases · v0.2.11](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.11)（独立安装包与校验和随 Release 发布）。
+发布页：[GitHub Releases · v0.2.12](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.12)（独立安装包与校验和随 Release 发布）。
 
 ![左侧主导航与主面板（0.2.11）：点击「智能工作区」直接进入完整配置卡片](docs/screenshots/sidebar-panel.png)
 
@@ -23,17 +23,18 @@
 - **主面板布局（0.2.11）**：原生 `main` 槽位内的完整卡片最大宽 960px，左右随视口收缩（`clamp(24px, 4vw, 48px)`），由面板自己纵向滚动；1440px 展开侧栏、1000px 折叠图标栏与 1000px 展开侧栏均无横向溢出、无遮挡。
 - **自适应与可访问性**：卡片宽度随 `main` 面板可用宽度收缩（960px 上限）；视口 ≤720px 时统计卡折为两列、设置表单折为单列，≤440px 时进一步压缩搜索栏与 hero；`prefers-reduced-motion` 下关闭过渡动画。原有 `aria-label`、`role="switch"`、按钮与字段文字保持不变。
 
-在真实 DSH 宿主中验证：界面交互 10 / 10 项断言通过（卡片挂载、Apple 样式令牌、检索命中、首层读取只返回 `README.md`、开关持久化、表单保存/落库/还原、键盘焦点可达），1440px 与 1000px 视口逐张目检无裁切；0.2.5 重新跑了配置卡片 7 / 7 项断言；0.2.6 在隔离真实宿主里验证了标题目录缺失后仍能检索并按 `sessionId` 读取首层；0.2.7 在全新隔离宿主完成 **25 / 25** 项端到端断言。0.2.10 在全新隔离宿主实测底部侧栏图标、设置节、组合包页与组件行入口。**0.2.11 在全新隔离宿主完成 22 / 22 项主导航端到端断言**：导航顺序为「插件 / 自动化任务 / 智能工作区 / 更多」、底部图标 `.sw-sidebtn` 已移除、点击后直接进入 `main` 面板且唯一卡片宽 960 无溢出、主面板可纵向下滚到底并完成检索交互、设置节 / 组合包配置区 / 组件行各只挂载 1 张卡片、1000px 折叠与展开侧栏均可点击且无横向溢出、控制台无插件告警或错误。截图见 [主导航首页](docs/screenshots/sidebar-home.png)、[点击后的主面板](docs/screenshots/sidebar-panel.png)、[原生设置节](docs/screenshots/settings-section.png)、[1000px 折叠导航](docs/screenshots/sidebar-narrow.png)、[1000px 展开侧栏](docs/screenshots/sidebar-expanded.png)、[配置卡片](docs/screenshots/config.png)、[检索结果与目录入口/实际存储](docs/screenshots/search.png)、[首层读取预览](docs/screenshots/preview.png) 与 [窄屏布局](docs/screenshots/narrow.png)。
+在真实 DSH 宿主中验证：界面交互 10 / 10 项断言通过（卡片挂载、Apple 样式令牌、检索命中、首层读取只返回 `README.md`、开关持久化、表单保存/落库/还原、键盘焦点可达），1440px 与 1000px 视口逐张目检无裁切；0.2.5 重新跑了配置卡片 7 / 7 项断言；0.2.6 在隔离真实宿主里验证了标题目录缺失后仍能检索并按 `sessionId` 读取首层；0.2.7 在全新隔离宿主完成 **25 / 25** 项端到端断言。0.2.10 在全新隔离宿主实测底部侧栏图标、设置节、组合包页与组件行入口。**0.2.11 在全新隔离宿主完成 22 / 22 项主导航端到端断言**：导航顺序为「插件 / 自动化任务 / 智能工作区 / 更多」、底部图标 `.sw-sidebtn` 已移除、点击后直接进入 `main` 面板且唯一卡片宽 960 无溢出、主面板可纵向下滚到底并完成检索交互、设置节 / 组合包配置区 / 组件行各只挂载 1 张卡片、1000px 折叠与展开侧栏均可点击且无横向溢出、控制台无插件告警或错误。**0.2.12 在全新隔离宿主完成 26 / 26 项删除索引端到端断言**：检索结果与最近会话每行右侧按钮位置/图标、二次确认与取消、删除后状态落盘（`indexed=false`、摘要与词条清空、`forgottenAt` 写入、标题与目录保留）、真实 junction / 受管 home / README 仍在、其它会话不受影响、API 检索与 `/api/status` 过滤、刷新持久化、405/415/400/404 校验、重复删除幂等、820px 窄屏无溢出、删光后统计归零、控制台无插件告警。截图见 [主导航首页](docs/screenshots/sidebar-home.png)、[点击后的主面板](docs/screenshots/sidebar-panel.png)、[原生设置节](docs/screenshots/settings-section.png)、[1000px 折叠导航](docs/screenshots/sidebar-narrow.png)、[1000px 展开侧栏](docs/screenshots/sidebar-expanded.png)、[配置卡片](docs/screenshots/config.png)、[检索结果与目录入口/实际存储](docs/screenshots/search.png)、[首层读取预览](docs/screenshots/preview.png) 与 [窄屏布局](docs/screenshots/narrow.png)。
 
 ## 需求对照
 
-| 你的要求 | 当前实现（0.2.11，功能同 0.2.10 + 左侧主导航直达） | 验证情况 |
+| 你的要求 | 当前实现（0.2.12，功能同 0.2.11 + 删除索引） | 验证情况 |
 | --- | --- | --- |
 | 工作区选择器里有「智能工作区」 | 用原生 `workspaceRegistry` 登记根目录为真实 DSH 工作区，出现在原生工作区列表，不是伪造的菜单项 | 端到端通过 |
 | 新对话自动总结摘要标题 | 首轮完成后，用当前对话模型（或单独配置的模型）生成标题与摘要，再通过原生 `sessionTitle.rename` 写入 | 真实模型端到端通过 |
 | 在设定根目录下建同名目录并切换工作目录 | 会话从创建起拥有物理 home；首轮后根目录出现「标题」同名目录链接指向 home，并通过原生 `workingDirectory.set` 切到该链接。索引同时保存目录入口与实际存储；入口缺失/同名冲突时只读回退真实 home，用户可点「在资源管理器中打开」按需自愈入口 | 真实模型端到端通过；空壳目录、homes 可读性、入口缺失/冲突回退均已回归 |
 | 每一定轮数提炼 1–2 个特征词条并存入插件后端 | 默认每 3 个完整用户轮次提炼 1–2 个词条，写入 `~/.dsh/smart-workspace/state.json`，按「工作区 × 模型 × 会话」聚合 | 真实模型端到端通过 |
 | 本地小向量模型标记、实时查阅 | 内置 384 维离线向量模型 `hash-ngram-v1`，即时索引标题、摘要和词条；配置卡片里可实时检索 | 检索与界面通过；见下方「关于向量模型」 |
+| 删除单条索引、不动真实文件夹（0.2.12） | 检索结果与最近会话每行右侧「删除索引」按钮，就地二次确认后调用 `POST /smart-workspace/api/delete-index`；只清 `indexed` / 摘要 / 词条并记 `forgottenAt`，保留标题与目录记录，不调用任何文件系统删除接口 | 隔离宿主 26 / 26 通过；真实 junction、受管 home 与 README 原样保留 |
 | 需要时筛选并读取其他工作区，无需持续读子目录、不多耗 token | 系统提示引导模型先 `smart_workspace_search`（只查索引不读文件，结果给出「目录入口」「实际存储」与 `entryAvailable`），确认需要后再 `smart_workspace_read`（`sessionId` / `homeDirectory` / `directory` 均可定位）；只读目标目录**第一层**文本，有字符预算、不递归、不监听。0.2.8 进一步压缩系统引导/工具描述/结果文本，标题只带首条用户消息+末条助手回答，词条只取最近两轮，并收紧输出上限 | 三轮端到端中模型实际调用两工具；0.2.7 入口缺失/冲突自动回退；深层文件未泄露；0.2.8 提示预算、截断与缓存失效由 61 项单测覆盖 |
 | 支持默认选中智能工作区 | 原生配置项 `defaultWorkspace` 默认开启；客户端轻量包装 `uiWorkspace.startSession`，只对「未指定工作区」的新会话生效 | 新会话默认显示「智能工作区」；开关即时生效 |
 | 组件采用 DSH 原生适配 | 原生工作区、原生会话标题、原生工作目录、原生配置表单（Schemastery volatile）、原生工具和系统提示；左侧「智能工作区」主导航项接入 `sidebar.panellist`，点击经原生 `layout.selectPanel` 进入 `main` 面板；配置卡片同时兼容 `plugins.bundle.config` / `plugins.row.config` / `settings.section` | 主导航顺序、直达主面板、滚动、开关、保存表单、检索/读取与各兼容入口均实测 |
@@ -129,9 +130,9 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 ## 安装
 
-仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.11.tgz](dist/dsh-smart-workspace-0.2.11.tgz)（101,524 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
+仓库附带已构建的插件包：[dist/dsh-smart-workspace-0.2.12.tgz](dist/dsh-smart-workspace-0.2.12.tgz)（106,638 字节、24 个文件，不含 `node_modules`；宿主安装时会解析其唯一依赖 `@deepseek-ai/schemastery`，校验值见 [dist/SHA256SUMS](dist/SHA256SUMS)）。
 
-也可以直接下载 [v0.2.11 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.11/dsh-smart-workspace-0.2.11.tgz)（101,524 字节，SHA-256 `8f46f9137c05f6b2a1635c5876115af2ca9cf707b6af76229e3f3d692237a470`）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.11/SHA256SUMS)。这是 0.2.11 的最终源码与发布包；升级后需重启 DSH。
+也可以直接下载 [v0.2.12 Release 安装包](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.12/dsh-smart-workspace-0.2.12.tgz)（106,638 字节，SHA-256 `c57728e51fc088129ddbe6b2ac3ab69d5823aa28189d7d230126a5bb5fd4cf1c`）与 [SHA256SUMS](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/download/v0.2.12/SHA256SUMS)。这是 0.2.12 的最终源码与发布包；升级后需重启 DSH。
 
 1. 在 DSH 的「插件」页选择安装本地插件包（`.tgz`），指向上面的文件；也可以通过宿主插件管理器调用 `install_bundle`，`target` 填该 tgz 的绝对路径。
 2. 按 DSH 提示重载或重启宿主，使新的客户端与服务端模块生效。
@@ -141,8 +142,8 @@ DSH 的 `header.cwd` 在会话创建时写入后不会随 `workingDirectory.set`
 
 ```bash
 cd plugins/dsh-smart-workspace
-npm pack                    # 生成 dsh-smart-workspace-0.2.11.tgz
-npm test                    # 61 项单元测试
+npm pack                    # 生成 dsh-smart-workspace-0.2.12.tgz
+npm test                    # 63 项单元测试
 npm run check               # node --check
 ```
 
@@ -300,14 +301,16 @@ plugins/dsh-smart-workspace/
 
 ```bash
 cd plugins/dsh-smart-workspace
-npm test          # 61 pass / 0 fail
+npm test          # 63 pass / 0 fail
 npm run check     # 入口与客户端语法检查
 npm pack          # 重新生成安装包
 ```
 
 单元测试覆盖：配置解析与回退、标题/词条 JSON 容错解析、标题与目录清理和去重、对话提取（含长会话滚动窗口与标题摘要截取）、哈希向量与排序、状态持久化/旧索引重建、搜索与首层读取边界、工具 schema/预算/错误、首轮主流程、目录去重、LLM 失败兜底、cwd pending 重试、摘要模型覆盖、标签间隔/非法标签重试、旧会话/子代理/失败轮次忽略、启动前空草稿接管、受管 home 创建与标题链接、空白 home 草稿复用、重启成员挂回、旧状态回填真实 home、按 `sessionId`/实际目录/标题回退读取与越界拒绝、可用性标记与不再处理、入口严格校验/同名真实目录冲突不覆盖/仅打开时自愈/伪造 home 与越界链接被拒/搜索工具状态回退与资源管理器命令参数、提示词预算与输出上限、词条只取最近两轮、会话/工作区向量缓存及失效等。
 
-0.2.11 的左侧主导航/主面板在全新隔离真实宿主中完成 **22 / 22** 项端到端断言：主导航顺序为「插件 / 自动化任务 / 智能工作区 / 更多」，0.2.10 的底部 `.sw-sidebtn` 已移除；点击「智能工作区」直接进入 `main` 面板（唯一卡片宽 960、顶部留白 28、无横向或纵向内部溢出），导航项 `aria-current="page"`，主面板可纵向下滚到底并完成检索交互；「设置 → 智能工作区」、组合包配置区与组件行页各只挂载 1 张卡片且不重复；1000px 折叠图标栏与展开侧栏均可点击、无横向溢出；控制台无插件告警或错误。截图与细项见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)。
+0.2.11 的左侧主导航/主面板在全新隔离真实宿主中完成 **22 / 22** 项端到端断言：主导航顺序为「插件 / 自动化任务 / 智能工作区 / 更多」，0.2.10 的底部 `.sw-sidebtn` 已移除；点击「智能工作区」直接进入 `main` 面板（唯一卡片宽 960、顶部留白 28、无横向或纵向内部溢出），导航项 `aria-current="page"`，主面板可纵向下滚到底并完成检索交互；「设置 → 智能工作区」、组合包配置区与组件行页各只挂载 1 张卡片且不重复；1000px 折叠图标栏与展开侧栏均可点击、无横向溢出；控制台无插件告警或错误。
+
+0.2.12 的「删除索引」在全新隔离真实宿主（DSH 0.3.0-rc.3，端口 17933）完成 **26 / 26** 项端到端断言：检索结果在「相关度」右侧、最近会话在行右端都有带垃圾桶图标的「删除索引」按钮；点击先就地二次确认（可取消），确认后结果/行消失并提示真实文件夹未被删除；`state.json` 中该会话 `indexed=false`、`summary=''`、`tags=[]`、写入 `forgottenAt`，标题与目录记录保留；根下 junction 入口、受管 home 与 README 均仍在；其它会话索引与统计不受影响；API 检索与 `/api/status` 不再返回该会话；刷新后仍保持；`GET→405`、非 JSON→415、缺 `sessionId`→400、未知会话→404；重复删除幂等（`removed=false`、`forgottenAt` 不变）；从最近会话行删除、820px 窄屏按钮完整落在行内且无横向溢出、删光后统计归零；控制台无插件告警或错误。截图与细项见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)。
 
 更细的验收记录与复验步骤见 [STATUS.md](plugins/dsh-smart-workspace/STATUS.md)；版本变更见 [CHANGELOG.md](plugins/dsh-smart-workspace/CHANGELOG.md)。
 

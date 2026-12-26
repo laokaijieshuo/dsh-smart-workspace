@@ -2,6 +2,20 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.2.12] — 2026-12-26
+
+检索结果与「最近沉淀的会话」每行右侧新增「删除索引」按钮：只把这条会话从本地向量索引与最近会话里移除，**不删除任何真实文件夹**。
+
+- **界面（client.js）**：检索结果在「相关度」右侧、最近会话在行右端各加一个带垃圾桶图标的「删除索引」按钮（原生 `.sw-btn--danger-ghost` 样式，图标 + 文字，`aria-label` / `title` 为「删除索引」）。点击先就地弹出「确认删除 / 取消」二次确认，不直接生效；取消后恢复原按钮。窄屏（820px）与 1440px 下按钮都完整落在行内，不产生横向溢出。确认后结果/行即时消失并提示「已删除索引：<标题>。真实文件夹未被删除，仍在原处。」；最后一条删完给出保留真实文件夹的空状态说明。
+- **后端（index.js / lib/store.js）**：新增 `POST /smart-workspace/api/delete-index`，沿用同源校验与 `application/json` 校验（GET→405、非 JSON→415、缺 `sessionId`→400、未知会话→404）。`store.forgetSession(id)` 把会话标为 `indexed=false`、清空 `summary` 与 `tags`、记录 `forgottenAt`，保留 `title` / `dirName` / `directory` / `homeDirectory` 等记录，并重建本地向量索引后落盘；重复删除幂等（`removed=false`、`forgottenAt` 不变）。**不调用任何文件系统删除接口**：根下目录入口（junction/symlink）、受管 home 与其中文件均原样保留。
+- **索引与统计（lib/tools.js / lib/orchestrator.js）**：`searchAreas`、`/api/status` 的最近会话与聚合统计跳过 `indexed === false` 的会话；其它会话的索引不受影响。删除后再次产生新对话/词条时会话会重新进入索引。
+- 改动 8 个文件（client.js、index.js、lib/store.js、lib/tools.js、lib/orchestrator.js、package.json 与 2 个测试文件），`npm test` **63 / 63** 通过（新增删除索引的 store、HTTP 与统计过滤用例）。
+
+### 验证
+
+- `npm test`：**63 / 63** 通过；`npm run check`、`node --check client.js` 通过。
+- 全新隔离 0.2.12 真实宿主端到端 **26 / 26** 通过（DSH 0.3.0-rc.3，端口 17933，`e2e-032.mjs`）：按钮位置与图标、二次确认/取消、删除后状态落盘（`indexed=false`、摘要与词条清空、`forgottenAt` 写入、标题与目录保留）、真实 junction / 受管 home / README 仍在、其它会话不受影响、API 检索与 `/api/status` 过滤、刷新后持久化、405/415/400/404 校验、重复删除幂等、最近会话行删除、820px 窄屏无溢出、删光后统计归零、控制台无插件告警。
+
 ## [0.2.11] — 2026-12-25
 
 把快捷入口从侧栏底部移到左侧主导航，并让点击直接进入完整设置界面；后端零改动。

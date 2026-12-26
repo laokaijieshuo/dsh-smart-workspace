@@ -150,6 +150,10 @@ export class SmartWorkspaceService {
     const runtime = this.getRuntime()
     let entry = this.store.getSession(id)
 
+    // 用户主动删除过索引的会话：不再重新收录、不重复生成标题/目录，也不调用模型。
+    // 真实文件夹与会话本身保持原样，继续聊天不受影响。
+    if (entry && entry.indexed === false) return
+
     if (!entry) {
       // 第一轮完成后才进入状态：空草稿不会留下 pending 记录。
       const initialEvents = await session.readEvents()
@@ -307,7 +311,8 @@ export class SmartWorkspaceService {
   getStatus() {
     const runtime = this.getRuntime()
     const snap = this.store.snapshot()
-    const sessions = Object.values(snap.sessions ?? {})
+    // 已删除索引的会话只保留目录/归属元数据，不进入统计、最近会话与检索。
+    const sessions = Object.values(snap.sessions ?? {}).filter((s) => s.indexed !== false)
     const active = sessions.filter((s) => s.status === 'active')
     const workspaces = this.store.listWorkspaces()
     return {

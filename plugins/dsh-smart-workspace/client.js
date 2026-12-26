@@ -184,6 +184,7 @@ window.__ModuleLoader__.load({
       copy: ['M9 9h10v11H9z', 'M5 15V4.5h10'],
       external: ['M14 4h6v6', 'M20 4l-9 9', 'M10 5H5V19h14v-5'],
       check: ['m5 12.5 4.2 4.2L19 7'],
+      trash: ['M4 7h16', 'M9 7V4.5h6V7', 'M6.5 7l.8 12.5h9.4L17.5 7', 'M10 11v5', 'M14 11v5'],
     }
 
     function Toggle({ checked, disabled, busy, onChange, label }) {
@@ -343,6 +344,11 @@ window.__ModuleLoader__.load({
 .sw-btn--small{height:30px;padding:0 12px;font-size:12px;font-weight:600;gap:5px;}
 .sw-btn--tint{color:var(--sw-jade-ink);background:var(--sw-jade-wash);border-color:rgba(26,158,111,.14);box-shadow:none;}
 .sw-btn--tint:hover:not(:disabled){background:rgba(26,158,111,.16);}
+.sw-btn--danger{color:#fff;border-color:rgba(120,20,10,.34);background:linear-gradient(180deg,#dc5a3c 0%,#c43d22 55%,#b3321a 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 8px 16px -10px rgba(160,40,20,.55);}
+.sw-btn--danger:hover:not(:disabled){background:linear-gradient(180deg,#e36546 0%,#cc4529 55%,#bb3720 100%);}
+.sw-btn--danger-ghost{color:var(--sw-ember);background:rgba(255,255,255,.6);border-color:rgba(217,72,15,.16);box-shadow:none;}
+.sw-btn--danger-ghost:hover:not(:disabled){background:var(--sw-ember-wash);border-color:rgba(217,72,15,.28);}
+.sw-confirm{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;}
 .sw-note{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:1.5;color:var(--sw-tertiary);letter-spacing:0;}
 .sw-note--ok{color:var(--sw-jade-ink);}
 .sw-note--ok::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--sw-jade);flex:none;}
@@ -361,7 +367,8 @@ window.__ModuleLoader__.load({
 .sw-searchbar .sw-btn{flex:none;height:36px;padding:0 17px;}
 .sw-results{display:flex;flex-direction:column;gap:8px;}
 .sw-result{display:flex;flex-direction:column;gap:7px;min-width:0;padding:14px 15px;border-radius:18px;background:var(--sw-tile);border:1px solid rgba(17,17,20,.04);}
-.sw-result__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;}
+.sw-result__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+.sw-result__side{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:none;margin-left:auto;flex-wrap:wrap;}
 .sw-result__title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:15px;font-weight:640;line-height:21px;letter-spacing:-.012em;color:var(--sw-ink);overflow-wrap:anywhere;}
 .sw-result__title svg{color:var(--sw-titanium);}
 .sw-score{flex:none;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;line-height:20px;padding:0 8px;border-radius:999px;color:var(--sw-jade-ink);background:var(--sw-jade-wash);letter-spacing:0;}
@@ -396,6 +403,7 @@ window.__ModuleLoader__.load({
 .sw-recent__meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;line-height:18px;color:var(--sw-tertiary);letter-spacing:0;}
 .sw-recent__path{font-size:11.5px;line-height:1.55;color:var(--sw-body);background:rgba(17,17,20,.04);border:1px solid rgba(17,17,20,.045);padding:5px 8px;border-radius:8px;align-self:flex-start;max-width:100%;overflow-wrap:anywhere;word-break:break-word;}
 .sw-recent__actions{margin-top:3px;}
+.sw-recent__side{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:none;margin-left:auto;flex-wrap:wrap;}
 
 /* Fine print. */
 .sw-foot{display:flex;align-items:flex-start;gap:7px;padding:2px 6px 0;font-size:11.5px;line-height:1.65;color:var(--sw-tertiary);letter-spacing:0;}
@@ -417,6 +425,7 @@ window.__ModuleLoader__.load({
   .sw-fact{grid-template-columns:1fr;gap:1px;padding:10px 15px;}
   .sw-facts{border-radius:19px;}
   .sw-default{padding:12px 13px;border-radius:15px;}
+  .sw-recent__row{flex-wrap:wrap;}
   .sw-actions .sw-note{margin-left:0;flex-basis:100%;}
   .sw-foot{padding:2px 3px 0;}
 }
@@ -485,11 +494,13 @@ window.__ModuleLoader__.load({
         const [query, setQuery] = useState('')
         const [topK, setTopK] = useState('4')
         const [searching, setSearching] = useState(false)
-        const [searchState, setSearchState] = useState({ searched: false, results: [], error: '', query: '' })
+        const [searchState, setSearchState] = useState({ searched: false, results: [], error: '', query: '', removed: 0 })
         const [readingKey, setReadingKey] = useState('')
         const [readState, setReadState] = useState(null)
         const [openingKey, setOpeningKey] = useState('')
         const [pathNotice, setPathNotice] = useState(null)
+        const [deletingKey, setDeletingKey] = useState('')
+        const [confirmDeleteKey, setConfirmDeleteKey] = useState('')
 
         useEffect(() => { void refreshStatus() }, [])
         useEffect(() => {
@@ -504,6 +515,12 @@ window.__ModuleLoader__.load({
           const timer = setTimeout(() => setPathNotice(null), 4200)
           return () => clearTimeout(timer)
         }, [pathNotice])
+        // 删除索引需要二次确认；迟迟不确认就自动收起，避免误触。
+        useEffect(() => {
+          if (!confirmDeleteKey) return undefined
+          const timer = setTimeout(() => setConfirmDeleteKey(''), 5000)
+          return () => clearTimeout(timer)
+        }, [confirmDeleteKey])
 
         if (props?.view === 'summary') return null
 
@@ -579,13 +596,13 @@ window.__ModuleLoader__.load({
           const text = query.trim()
           if (!text || searching) return
           setSearching(true)
-          setSearchState((previous) => ({ ...previous, error: '' }))
+          setSearchState((previous) => ({ ...previous, error: '', removed: 0 }))
           setReadState(null)
           try {
             const data = await apiGet('/api/search?q=' + encodeURIComponent(text) + '&topK=' + encodeURIComponent(topK))
-            setSearchState({ searched: true, results: data.results || [], error: '', query: text })
+            setSearchState({ searched: true, results: data.results || [], error: '', query: text, removed: 0 })
           } catch (error) {
-            setSearchState({ searched: true, results: [], error: errorText(error), query: text })
+            setSearchState({ searched: true, results: [], error: errorText(error), query: text, removed: 0 })
           } finally { setSearching(false) }
         }
 
@@ -621,6 +638,55 @@ window.__ModuleLoader__.load({
           } catch (error) {
             setPathNotice({ kind: 'error', text: '打开目录失败：' + errorText(error) })
           } finally { setOpeningKey('') }
+        }
+
+        // 只删除后端里这一条本地向量索引（摘要 + 词条），真实文件夹保持原样。
+        async function deleteIndex(item) {
+          const id = item?.sessionId || item?.id
+          if (!id || deletingKey) return
+          setDeletingKey(id)
+          setPathNotice(null)
+          try {
+            await apiPost('/api/delete-index', { sessionId: id })
+            setSearchState((previous) => ({
+              ...previous,
+              results: (previous.results || []).filter((entry) => entry.sessionId !== id),
+              removed: (previous.removed || 0) + 1,
+            }))
+            setReadState((previous) => (previous && previous.key === id ? null : previous))
+            setConfirmDeleteKey('')
+            setPathNotice({ kind: 'ok', text: '已删除索引：' + (item.title || id) + '。真实文件夹未被删除，仍在原处。' })
+            void refreshStatus()
+          } catch (error) {
+            setPathNotice({ kind: 'error', text: '删除索引失败：' + errorText(error) })
+          } finally { setDeletingKey('') }
+        }
+
+        function deleteControl(item) {
+          const id = item.sessionId || item.id
+          const deleting = deletingKey === id
+          if (confirmDeleteKey === id) {
+            return h('span', { className: 'sw-confirm', role: 'group', 'aria-label': '确认删除这条索引' },
+              h('button', {
+                type: 'button', className: 'sw-btn sw-btn--small sw-btn--danger',
+                title: '只删除这条本地向量索引，真实文件夹保持不动；之后仍可在资源管理器中打开原目录',
+                disabled: deleting,
+                onClick: () => { void deleteIndex(item) },
+              }, h(Icon, { path: ICON.trash, size: 12 }), deleting ? '删除中…' : '确认删除'),
+              h('button', {
+                type: 'button', className: 'sw-btn sw-btn--small',
+                disabled: deleting,
+                onClick: () => setConfirmDeleteKey(''),
+              }, '取消'),
+            )
+          }
+          return h('button', {
+            type: 'button', className: 'sw-btn sw-btn--small sw-btn--danger-ghost',
+            title: '只删除这条本地向量索引（摘要与词条），不会删除真实文件夹；之后仍可在资源管理器中打开原目录',
+            'aria-label': '删除索引：' + (item.title || id),
+            disabled: Boolean(deletingKey),
+            onClick: () => { setConfirmDeleteKey(id); setPathNotice(null) },
+          }, h(Icon, { path: ICON.trash, size: 12 }), deleting ? '删除中…' : '删除索引')
         }
 
         function pathActions(item, extraClass) {
@@ -748,12 +814,14 @@ window.__ModuleLoader__.load({
               ),
               h('button', { type: 'submit', className: 'sw-btn sw-btn--primary', disabled: !ready || searching || !query.trim() }, searching ? '检索中…' : '检索'),
             ),
-            h('p', { className: 'sw-section__hint' }, '只查本地索引，不读取任何文件。「目录入口」按会话标题命名，经核验后才展示；入口缺失或与已有同名目录冲突时，回退显示「实际存储」并仍可打开、复制与读取。「读取首层」读取实际目录第一层的文本文件，不递归子目录。'),
+            h('p', { className: 'sw-section__hint' }, '只查本地索引，不读取任何文件。「目录入口」按会话标题命名，经核验后才展示；入口缺失或与已有同名目录冲突时，回退显示「实际存储」并仍可打开、复制与读取。「读取首层」读取实际目录第一层的文本文件，不递归子目录。「删除索引」只移除这条本地向量索引（摘要与词条），不会删除真实文件夹，之后继续该对话也不会重新收录。'),
             searchState.searched
               ? searchState.error
                 ? h('p', { className: 'sw-banner sw-banner--error', role: 'status' }, h(Icon, { path: ICON.info, size: 14 }), '检索失败：' + searchState.error)
                 : searchState.results.length === 0
-                  ? h('div', { className: 'sw-empty' }, h('span', { className: 'sw-empty__icon' }, h(Icon, { path: ICON.search, size: 17 })), h('span', null, '没有找到足够相关的目录。换个关键词，或先在对话里多聊几轮积累词条。'))
+                  ? h('div', { className: 'sw-empty' }, h('span', { className: 'sw-empty__icon' }, h(Icon, { path: ICON.search, size: 17 })), h('span', null, (searchState.removed || 0) > 0
+                    ? '已删除索引；真实文件夹保持原样。可以继续检索其他主题，或刷新后查看「最近沉淀的会话」。'
+                    : '没有找到足够相关的目录。换个关键词，或先在对话里多聊几轮积累词条。'))
                   : h('div', { className: 'sw-results' },
                     searchState.results.map((item) => {
                       const isReading = readingKey === item.sessionId
@@ -770,7 +838,10 @@ window.__ModuleLoader__.load({
                           h('div', { className: 'sw-result__title' }, h(Icon, { path: ICON.folder }), item.title,
                             item.current ? h('span', { className: 'sw-pill' }, '当前目录') : null,
                             item.available === false ? h('span', { className: 'sw-pill sw-pill--warn' }, '目录不可读') : null),
-                          h('span', { className: 'sw-score', title: '本地向量相似度（含少量标题/词条命中加权）' }, '相关度 ' + Number(item.score).toFixed(2)),
+                          h('div', { className: 'sw-result__side' },
+                            h('span', { className: 'sw-score', title: '本地向量相似度（含少量标题/词条命中加权）' }, '相关度 ' + Number(item.score).toFixed(2)),
+                            deleteControl(item),
+                          ),
                         ),
                         h('div', { className: 'sw-result__paths' },
                           h('div', { className: 'sw-result__path sw-mono', title: pathTitle },
@@ -845,6 +916,7 @@ window.__ModuleLoader__.load({
                   pathActions(item, 'sw-recent__actions'),
                   (item.tags || []).length > 0 ? h('div', { className: 'sw-tags' }, ...item.tags.slice(-5).map((tag, index) => h('span', { key: index, className: 'sw-tag' }, tag))) : null,
                 ),
+                h('div', { className: 'sw-recent__side' }, deleteControl(item)),
               )),
             ),
           ) : null,

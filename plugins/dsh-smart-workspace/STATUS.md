@@ -1,8 +1,40 @@
-# 验收状态 · v0.2.11
+# 验收状态 · v0.2.12
 
-最后更新：2026-12-25（Asia/Shanghai）
+最后更新：2026-12-26（Asia/Shanghai）
 
-**结论：0.2.11 把快捷入口从侧栏底部移到左侧主导航列表，与「插件」「自动化任务」同列；点击直接进入原生 `main` 主面板中的完整配置卡片，不再跳转插件详情。** 后端零改动，61 / 61 单元测试保持通过；全新隔离 0.2.11 真实宿主端到端 **22 / 22** 通过，UX 审查无阻断问题。0.2.10 及更早的验收与发布记录保留在下方。
+**结论：0.2.12 在检索结果与「最近沉淀的会话」每行右侧新增「删除索引」按钮，二次确认后只删除该会话的本地向量索引记录，不删除任何真实文件夹。** `npm test` **63 / 63** 通过（+2 项删除索引用例）；全新隔离 0.2.12 真实宿主端到端 **26 / 26** 通过；真实 junction 入口、受管 home 与 README 原样保留。0.2.11 及更早的验收与发布记录保留在下方。
+
+## v0.2.12 删除索引验收
+
+### 改动
+
+- `client.js`：检索结果在「相关度」右侧、最近会话在行右端各加一个带垃圾桶图标的「删除索引」按钮（`.sw-btn--danger-ghost`，`aria-label` / `title` 为「删除索引」）。点击先就地弹出「确认删除 / 取消」二次确认；取消恢复原按钮；确认后调用 `POST /smart-workspace/api/delete-index`，成功即时移除结果/行，并在状态横幅提示「已删除索引：<标题>。真实文件夹未被删除，仍在原处。」；最后一条删完给出保留真实文件夹的空状态说明。
+- `index.js`：新增 `POST /smart-workspace/api/delete-index` 路由（在 `/api/reveal` 之后）：仅 POST（GET→405）、同源校验、`content-type` 必须为 `application/json`（否则 415）、`sessionId` 必填（缺→400）、未知会话→404；成功返回 `{ ok: true, sessionId, removed, folderKept: true, directory }`。
+- `lib/store.js`：新增 `forgetSession(id)`：`indexed=false`、`summary=''`、`tags=[]`、首次删除写入 `forgottenAt`，保留 `title` / `dirName` / `directory` / `homeDirectory` 等记录，重建本地向量索引并落盘；重复删除返回 `removed=false` 且不改 `forgottenAt`。**不调用任何文件系统删除接口**。
+- `lib/tools.js`：`searchAreas` 跳过 `indexed === false` 的会话，API 检索不再返回已删除索引的会话。
+- `lib/orchestrator.js`：活跃会话/统计跳过已删除索引的会话；`/api/status` 的最近会话与 totals 同步减少。
+- `test/store-tools.test.js`、`test/orchestrator.test.js`：新增删除索引的 store、HTTP 校验/幂等与统计过滤用例；测试总数 61 → 63。`package.json` 0.2.11 → 0.2.12。
+
+### 真实宿主验证（隔离 profile `smarttest`，端口 17933，0.2.12 tgz，DSH 0.3.0-rc.3）
+
+自动化脚本：`.research/test-runner/e2e-032.mjs`；结果 `.research/e2e-032-summary.json`；截图 `.research/e2e-032-*.png`。**26 / 26 PASS**。
+
+- 种子：隔离根 `.research/e2e-032-root` 下 3 条活跃会话（星云观测笔记 / 苹果派烘焙手册 / 量子迷宫演练），每条含真实 junction 标题目录入口、受管 home、README 与嵌套 `nested-secret.txt`。
+- 1440×1000：最近会话 3 行右侧均有带垃圾桶 SVG 的「删除索引」按钮，按钮右缘与行右内边距对齐；检索「星云观测」命中 1 条，相关度右侧有删除按钮且落在结果行内。
+- 交互：点击删除先出现「确认删除 / 取消」；取消后结果与按钮恢复；确认后结果消失并提示「已删除索引：星云观测笔记。真实文件夹未被删除，仍在原处。」；最后一条删完显示「已删除索引；真实文件夹保持原样…」。
+- 落盘：`state.json` 中星云会话 `indexed=false`、`summary=''`、`tags=[]`、`forgottenAt=2026-12-26T07:56:24.797Z`，`title` / `dirName` / `directory` 保留；根下 junction（`entryIsLink=true`）、受管 home 与 README 均存在；苹果派/量子迷宫索引完整；`/api/status` 最近会话剩 2 条、totals 同步（`sessions:2, tags:4`）。
+- 接口：删除后检索不再返回星云；`GET→405`、`text/plain→415`、缺 `sessionId`→400、未知会话→404；重复删除 `removed=false`、`forgottenAt` 不变、目录仍保留。
+- 持久化与其它入口：刷新后最近会话剩 2 条、检索「星云观测」仍为空；从最近会话行删除苹果派同样先二次确认、成功后只剩 1 条且目录保留；820×900 窄屏按钮完整落在行内、行与卡片无横向溢出；删光最后一条后最近会话区清空、全部 `indexed=false`、`/api/status` 的 `sessions/tags` 归零；真实目录全部保留。
+- 控制台：仅出现 4 条故意触发的 API 负向测试（400/404/405/415）资源加载告警，无插件告警或错误。
+
+### 自动化与打包
+
+- `npm test`：**63 pass / 0 fail**；`npm run check`、`node --check client.js` 通过。
+- `npm pack`：生成 `dist/dsh-smart-workspace-0.2.12.tgz`（24 个文件）；最终大小与 SHA-256 见下方发布记录。
+
+### 发布记录（0.2.12）
+
+（待发布后回填 commit、tag、Release id 与资产复核。）
 
 ## v0.2.11 左侧主导航直达验收
 

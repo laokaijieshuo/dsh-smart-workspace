@@ -87,6 +87,10 @@ function normalizeState(input) {
       lastTagTurn: Math.max(0, asNumber(raw.lastTagTurn, 0)),
       lastTagAt: asString(raw.lastTagAt),
       lastError: asString(raw.lastError),
+      // 用户删除过索引的会话：记录保留（目录名、home、原生工作区归属都不受影响），
+      // 但不再参与检索、最近会话与统计；真实文件夹永远不会被这里触碰。
+      indexed: raw.indexed !== false,
+      forgottenAt: asString(raw.forgottenAt),
     }
   }
   // workspaces 是派生索引；加载后按当前向量模型重建，避免使用过期格式。
@@ -153,7 +157,7 @@ export class SmartWorkspaceStore {
     const workspaceTitle = this.state.workspaceTitle || '智能工作区'
     const workspaces = {}
     for (const session of Object.values(this.state.sessions)) {
-      if (session.status !== 'active') continue
+      if (session.status !== 'active' || session.indexed === false) continue
       const workspaceId = session.workspaceId || this.state.workspaceId || 'smart-workspace'
       let workspace = workspaces[workspaceId]
       if (!workspace) {
@@ -287,6 +291,8 @@ export class SmartWorkspaceStore {
       lastTagTurn: 0,
       lastTagAt: '',
       lastError: '',
+      indexed: true,
+      forgottenAt: '',
     }
     this.state.sessions[id] = session
     this.touch()
@@ -392,6 +398,29 @@ export class SmartWorkspaceStore {
     this.rebuildIndexes()
     this.scheduleSave()
     return added
+  }
+
+  /**
+   * 只删除某个会话的向量索引：清空摘要与词条、把它从检索/最近会话/统计中移除，
+   * 并重建工作区聚合向量。不触碰文件系统，也不删除真实文件夹、home 或标题目录链接；
+   * 记录会保留 indexed=false 标记，后续继续对话不会自动把索引加回来，重启后依然有效。
+   * @returns {object | undefined} 被移除索引的会话记录；会话不存在时返回 undefined
+   */
+  forgetSession(id) {
+    const session = this.state.sessions[id]
+    if (!session) return undefined
+    const already = session.indexed === false
+    session.indexed = false
+    session.summary = ''
+    session.tags = []
+    session.lastTagTurn = 0
+    session.lastTagAt = ''
+    session.lastError = ''
+    if (!already) session.forgottenAt = nowIso()
+    this.touch()
+    this.rebuildIndexes()
+    this.scheduleSave()
+    return session
   }
 
   touch() {

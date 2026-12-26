@@ -56,7 +56,8 @@ export function searchAreas(store, query, { topK = 4, currentSessionId = '' } = 
   const queryVector = embedText(text)
   const scored = []
   for (const entry of store.listSessions()) {
-    if (entry.status !== 'active' || !entry.directory) continue
+    // 已由用户删除索引的会话不再参与检索（真实文件夹仍可正常打开/读取）。
+    if (entry.status !== 'active' || !entry.directory || entry.indexed === false) continue
     const vector = areaVector(store, entry)
     let score = cosineSimilarity(queryVector, vector)
     // 标题/标签的直接命中做轻微加权，抵消哈希向量的偶然碰撞。

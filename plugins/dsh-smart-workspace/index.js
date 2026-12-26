@@ -201,6 +201,35 @@ export async function apply(ctx, config) {
           await openInFileManager(target.path)
           return json(res, 200, { ok: true, opened: true, ...target })
         }
+        // 删除一条本地向量索引：只清空该会话的摘要/词条并把它移出检索与统计，
+        // 绝不删除真实文件夹、home 或标题目录链接。操作幂等，结果立即落盘。
+        if (path === '/api/delete-index') {
+          if (req.method !== 'POST') {
+            res.setHeader('allow', 'POST')
+            return json(res, 405, { ok: false, error: 'method not allowed' })
+          }
+          if (!isSameOrigin(req)) return json(res, 403, { ok: false, error: '仅允许来自 DSH 页面的请求' })
+          const contentType = String(req.headers?.['content-type'] || '').toLowerCase()
+          if (!contentType.startsWith('application/json')) {
+            return json(res, 415, { ok: false, error: '请使用 application/json 提交会话 ID' })
+          }
+          const body = await readJsonBody(req)
+          const sessionId = String(body.sessionId || '').trim()
+          if (!sessionId) return json(res, 400, { ok: false, error: '缺少 sessionId' })
+          const entry = store.getSession(sessionId)
+          if (!entry) return json(res, 404, { ok: false, error: '索引中没有这个会话（可能已被删除）' })
+          const wasIndexed = entry.indexed !== false
+          const directory = entry.directory || ''
+          store.forgetSession(sessionId)
+          await store.flush()
+          return json(res, 200, {
+            ok: true,
+            sessionId,
+            removed: wasIndexed,
+            folderKept: true,
+            directory,
+          })
+        }
         if (req.method !== 'GET' && req.method !== 'HEAD') {
           res.setHeader('allow', 'GET, HEAD')
           return json(res, 405, { ok: false, error: 'method not allowed' })
