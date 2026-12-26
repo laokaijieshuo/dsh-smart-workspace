@@ -34,7 +34,14 @@
 
 ### 发布记录（0.2.12）
 
-（待发布后回填 commit、tag、Release id 与资产复核。）
+- **功能提交**：`7d50c5f61911b8b45f83eaee308b8137ca5aeb8a`（`feat: delete vector index entries without removing folders (v0.2.12)`），已推送 `main` 并创建附注标签 `v0.2.12`（同 commit）。
+- **GitHub Release**：[v0.2.12 · 删除向量索引（不删真实文件夹）](https://github.com/laokaijieshuo/dsh-smart-workspace/releases/tag/v0.2.12)；Release id `498178467`，发布时间 `2026-12-26T08:01:44Z`。
+- **发布资产**（`uploaded`，已从 Release URL 下载并复核）：
+  - `dsh-smart-workspace-0.2.12.tgz`：**106,638 字节**，24 个文件，SHA-256 `c57728e51fc088129ddbe6b2ac3ab69d5823aa28189d7d230126a5bb5fd4cf1c`（asset id `945226524`）。
+  - `SHA256SUMS`：508 字节（含 0.2.8–0.2.12 校验和，asset id `945226823`）。
+  - 下载件与仓库 [dist/dsh-smart-workspace-0.2.12.tgz](../../dist/dsh-smart-workspace-0.2.12.tgz) 的 SHA-256 一致，且与 Release 的 `SHA256SUMS` 一致；解包后 `package.json` 为 `0.2.12`，24 个文件，含 `index.js` 的 `/api/delete-index` / `folderKept`、`lib/store.js` 的 `forgetSession` 与 `client.js` 的 `.sw-confirm`。
+- **真实宿主安装**：通过 `plugin_manager.install_bundle` 安装 `D:/智能工作区/dist/dsh-smart-workspace-0.2.12.tgz`，返回 `changed: true`、`application: applied`、`version: 0.2.12`（依赖 `0.2.11 → 0.2.12`）；desktop 宿主日志记录 `Plugin enable dsh-smart-workspace: applied`（2026-12-26T08:03:04Z）与 `plugins-changed`。desktop profile 的 `package.json` 依赖已指向 `file:D:/智能工作区/dist/dsh-smart-workspace-0.2.12.tgz`，`node_modules/dsh-smart-workspace/package.json` 为 `0.2.12`，`client.js`（67,565 字节）含 `.sw-confirm`，`index.js` / `lib/store.js` 含删除索引实现。**刷新窗口（或重启 DSH）后，每条索引右侧即可看到删除按钮**；旧配置、旧索引、用户真实文件夹与产物均未改动，无需迁移。
+- **清理**：隔离 0.2.12 测试宿主（端口 17933）与 `.research/e2e-home032`、`.research/e2e-032-root`、`.research/e2e-032-pkg` 已停止/移除；`.research/` 仅保留验收脚本、日志、截图与 Release 下载复核件（不入库）。
 
 ## v0.2.11 左侧主导航直达验收
 
